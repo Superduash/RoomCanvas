@@ -63,17 +63,17 @@ frontend/build/
 # ── Environment files & Credentials ───────────────────────────────────────────
 .env
 .env.*
+*.env
 !.env.example
+!**/.env.example
 
 backend/.env
 backend/.env.*
 backend/render.env
-!backend/.env.example
 
 frontend/.env
 frontend/.env.*
 frontend/vercel.env
-!frontend/.env.example
 
 # Firebase service account and credentials
 backend/credentials/

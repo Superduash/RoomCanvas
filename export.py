@@ -1,65 +1,121 @@
+"""
+RoomCanvas AI — Codebase Exporter for LLM Reference
+Exports clean, relevant source and configuration files into formatted text dumps
+for LLM context windows, omitting secrets, binary assets, lockfiles, and caches.
+"""
+
 import os
 from pathlib import Path
 
-SKIP_EXTENSIONS = {
-    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", 
-    ".mp4", ".mp3", ".wav", ".zip", ".7z", ".rar", ".pdf", 
-    ".exe", ".dll", ".so", ".db", ".sqlite", ".sqlite3", 
-    ".pyc", ".pyo", ".woff", ".woff2", ".ttf", ".otf", ".eot"
-}
-
+# Directories completely excluded from traversal
 IGNORE_DIRS = {
-    "node_modules", "venv", ".git", "dist", "build", "coverage", 
-    "__pycache__", ".next", ".cache", ".gemini", ".agents"
+    # Dependencies & Virtualenvs
+    "node_modules", "venv", ".venv", "env",
+    # Version control & Tooling caches
+    ".git", ".vscode", ".idea", ".gemini", ".agents", ".aider", ".cursor",
+    # Build & Distribution artifacts
+    "dist", "build", ".next", ".turbo", ".vite",
+    # Test & Python caches
+    "__pycache__", ".pytest_cache", "coverage", "htmlcov", ".mypy_cache", ".ruff_cache",
+    # Runtime & Local data
+    "storage", "logs", "credentials", "branding", ".cache", "tmp", "temp"
 }
 
-IGNORE_FILES = {
-    "Backend.txt", "Frontend.txt", "export_output.txt", 
-    "package-lock.json", "yarn.lock", "pnpm-lock.yaml",
-    ".DS_Store"
+# Binary and non-code file extensions to omit
+EXCLUDED_EXTENSIONS = {
+    # Images & Media
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".bmp", ".tiff",
+    ".mp4", ".mp3", ".wav", ".mov", ".avi",
+    # Fonts
+    ".woff", ".woff2", ".ttf", ".otf", ".eot",
+    # Archives & Binaries
+    ".zip", ".tar", ".gz", ".7z", ".rar", ".pdf", ".exe", ".dll", ".so", ".dylib",
+    # Compiled Python & Bytecode
+    ".pyc", ".pyo", ".pyd",
+    # Databases & SQLite
+    ".db", ".sqlite", ".sqlite3", ".db-shm", ".db-wal",
+    # Source maps & minified files
+    ".map"
 }
+
+# Specific filenames to always ignore
+EXCLUDED_FILENAMES = {
+    # Lockfiles (huge token waste for LLMs)
+    "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb",
+    # OS files
+    ".DS_Store", "Thumbs.db", "desktop.ini",
+    # Prior exports
+    "Backend.txt", "Frontend.txt", "export_output.txt", "code_export.txt", "full_audit_out.txt"
+}
+
+# Explicitly allowed root files to share in reference exports
+SHARED_ROOT_FILES = {
+    "README.md", ".gitignore", "start-all.bat", "render.yaml", ".env.example", "LICENSE"
+}
+
+def is_secret_file(filename: str) -> bool:
+    """Returns True if the file appears to be a secret/credentials/env file."""
+    name_lower = filename.lower()
+    
+    # Safe example files
+    if name_lower.endswith(".env.example") or name_lower == ".env.example":
+        return False
+        
+    # Any other .env or credential file
+    if name_lower == ".env" or name_lower.startswith(".env.") or name_lower.endswith(".env"):
+        return True
+    if "firebase-admin" in name_lower or "service-account" in name_lower or "credentials" in name_lower:
+        return True
+    if name_lower.endswith((".pem", ".key", ".pfx", ".cert")):
+        return True
+        
+    return False
 
 def get_project_files():
-    """Returns a sorted list of all project files using recursive os.walk."""
+    """Returns a sorted list of relative paths for all relevant project files."""
     files = []
     project_root = Path(__file__).parent.resolve()
-    
+
     for root, dirs, filenames in os.walk(project_root):
-        # Modify dirs in-place to prune unwanted directories
-        dirs[:] = [d for d in dirs if d not in IGNORE_DIRS]
-        
+        # Prune ignored directories in-place
+        dirs[:] = [d for d in dirs if d not in IGNORE_DIRS and not d.startswith(".pytest")]
+
         for name in filenames:
-            if name in IGNORE_FILES:
-                continue
-                
             file_path = Path(root) / name
             
-            # Additional safety check for ignored dirs in the full path (in case of symlinks or weird nested structures)
+            # Check ignored directories in full path
             if any(part in IGNORE_DIRS for part in file_path.parts):
                 continue
                 
+            # Exclude specific files & secrets
+            if name in EXCLUDED_FILENAMES or is_secret_file(name):
+                continue
+                
+            # Exclude binary / media / font extensions
+            if file_path.suffix.lower() in EXCLUDED_EXTENSIONS:
+                continue
+
             try:
-                # Store relative path for cleaner output
                 rel_path = str(file_path.relative_to(project_root)).replace("\\", "/")
                 files.append(rel_path)
             except ValueError:
                 pass
-                
+
     return sorted(files)
 
-def is_backend(file_path):
-    parts = Path(file_path).parts
-    if "backend" in parts:
+def is_backend_file(rel_path: str) -> bool:
+    parts = rel_path.split("/")
+    if parts[0] == "backend":
         return True
-    if Path(file_path).name in ('.gitignore', 'README.md', 'start-all.bat', 'LICENSE', '.env.example', 'export.py', 'render.yaml'):
+    if len(parts) == 1 and parts[0] in SHARED_ROOT_FILES:
         return True
     return False
 
-def is_frontend(file_path):
-    parts = Path(file_path).parts
-    if "frontend" in parts:
+def is_frontend_file(rel_path: str) -> bool:
+    parts = rel_path.split("/")
+    if parts[0] == "frontend":
         return True
-    if Path(file_path).name in ('.gitignore', 'README.md', 'start-all.bat', 'LICENSE', '.env.example', 'export.py', 'render.yaml'):
+    if len(parts) == 1 and parts[0] in ("README.md", ".gitignore", "start-all.bat"):
         return True
     return False
 
@@ -84,7 +140,7 @@ def print_tree(tree, indent=""):
             output += print_tree(v, indent + "    ")
     return output
 
-def format_size(size_bytes):
+def format_size(size_bytes: int) -> str:
     if size_bytes < 1024:
         return f"{size_bytes} B"
     elif size_bytes < 1024 * 1024:
@@ -92,29 +148,35 @@ def format_size(size_bytes):
     else:
         return f"{size_bytes / (1024 * 1024):.1f} MB"
 
-def write_files(output_file, filter_fn, all_files):
+def write_export(output_filename: str, filter_fn, all_files):
     relevant_files = [f for f in all_files if filter_fn(f)]
     if not relevant_files:
+        print(f"No files matched for {output_filename}")
         return
 
     project_root = Path(__file__).parent.resolve()
-    
-    with open(output_file, 'w', encoding='utf-8') as outfile:
-        outfile.write("="*80 + "\n")
-        outfile.write(f"DIRECTORY TREE ({output_file})\n")
-        outfile.write("="*80 + "\n\n")
-        
+    total_bytes = 0
+    exported_count = 0
+
+    with open(output_filename, "w", encoding="utf-8") as outfile:
+        outfile.write("=" * 80 + "\n")
+        outfile.write(f"ROOMCANVAS AI — CODEBASE EXPORT: {output_filename}\n")
+        outfile.write(f"Total Files: {len(relevant_files)}\n")
+        outfile.write("=" * 80 + "\n\n")
+
+        outfile.write("DIRECTORY TREE:\n")
+        outfile.write("-" * 80 + "\n")
         tree = build_tree(relevant_files)
         outfile.write(print_tree(tree))
         outfile.write("\n\n")
-        
-        outfile.write("="*80 + "\n")
-        outfile.write("FILE CONTENTS\n")
-        outfile.write("="*80 + "\n\n")
+
+        outfile.write("=" * 80 + "\n")
+        outfile.write("FILE CONTENTS:\n")
+        outfile.write("=" * 80 + "\n\n")
 
         for rel_path in relevant_files:
             file_path = project_root / rel_path
-            
+
             try:
                 size = file_path.stat().st_size
                 size_str = format_size(size)
@@ -122,37 +184,36 @@ def write_files(output_file, filter_fn, all_files):
                 size = 0
                 size_str = "Unknown"
 
-            outfile.write(f"\n\n{'='*80}\n")
-            outfile.write(f"FILE: {rel_path}\n")
-            outfile.write(f"SIZE: {size_str}\n")
-            outfile.write(f"{'='*80}\n\n")
-            
-            if size > 2_000_000:
-                outfile.write(f"[Skipped: File larger than 2 MB]\n")
+            outfile.write(f"\n\n{'=' * 80}\n")
+            outfile.write(f"FILE: {rel_path} ({size_str})\n")
+            outfile.write(f"{'=' * 80}\n\n")
+
+            if size > 1_000_000:
+                outfile.write(f"[Skipped: File larger than 1 MB ({size_str})]\n")
                 continue
-                
-            if file_path.suffix.lower() in SKIP_EXTENSIONS:
-                outfile.write(f"[Skipped: Binary or excluded extension]\n")
-                continue
-            
+
             try:
-                with open(file_path, 'r', encoding='utf-8') as infile:
-                    outfile.write(infile.read())
+                with open(file_path, "r", encoding="utf-8") as infile:
+                    content = infile.read()
+                    outfile.write(content)
+                    total_bytes += len(content.encode("utf-8"))
+                    exported_count += 1
             except UnicodeDecodeError:
-                outfile.write(f"[Skipped: Binary or non-UTF-8 file]\n")
+                outfile.write("[Skipped: Non-UTF-8 file]\n")
             except Exception as e:
                 outfile.write(f"[Could not read file: {e}]\n")
+
+    print(f"Exported {exported_count} files to {output_filename} ({format_size(total_bytes)})")
 
 def main():
     files = get_project_files()
     if not files:
-        print("No files found.")
+        print("No files found to export.")
         return
-        
-    write_files("Backend.txt", is_backend, files)
-    print("Exported backend files to Backend.txt")
-    write_files("Frontend.txt", is_frontend, files)
-    print("Exported frontend files to Frontend.txt")
+
+    print(f"Found {len(files)} total candidate files for LLM reference.")
+    write_export("Backend.txt", is_backend_file, files)
+    write_export("Frontend.txt", is_frontend_file, files)
 
 if __name__ == "__main__":
     main()
