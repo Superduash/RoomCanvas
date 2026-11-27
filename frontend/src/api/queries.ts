@@ -223,6 +223,20 @@ export function useRenameGeneration() {
   });
 }
 
+export function useDuplicateProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.post<GenerationOut>(`/history/${id}/duplicate`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['history'], exact: false });
+    },
+    onError: (err) => {
+      const detail = err instanceof ApiError ? err.message : 'Unknown error';
+      logger.error(`[useDuplicateProject] Failed: ${detail}`, err);
+    },
+  });
+}
+
 // ── User API Keys ─────────────────────────────────────────────────────────
 export interface UserKeyStatus {
   provider: string;

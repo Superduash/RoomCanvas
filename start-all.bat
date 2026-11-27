@@ -97,7 +97,7 @@ for %%P in (3000 8000) do (
 exit /b 0
 
 :CheckAndKill
-tasklist /fi "PID eq %1" 2^>nul | findstr /i "node.exe python.exe" >nul
+tasklist /fi "PID eq %1" 2>nul | findstr /i "node.exe python.exe" >nul
 if not errorlevel 1 (
     taskkill /F /PID %1 >nul 2>&1
 )
@@ -106,7 +106,7 @@ exit /b 0
 :WaitForBackend
 set RETRIES=0
 :HttpBackendLoop
-powershell -Command "try { $null = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/api/health' -UseBasicParsing -TimeoutSec 1 -ErrorAction Stop; exit 0 } catch { exit 1 }" >nul 2>&1
+powershell -Command "try { $null = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/api/health' -UseBasicParsing -TimeoutSec 5 -ErrorAction Stop; exit 0 } catch { exit 1 }" >nul 2>&1
 if not errorlevel 1 exit /b 0
 set /a RETRIES+=1
 if %RETRIES% geq 30 (

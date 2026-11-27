@@ -253,6 +253,74 @@ async def rename_generation(
     return generation
 
 
+# ── POST /api/history/{id}/duplicate ─────────────────────────────────────────
+@router.post(
+    "/history/{generation_id}/duplicate",
+    response_model=GenerationOut,
+    status_code=status.HTTP_201_CREATED,
+    tags=["History"],
+)
+async def duplicate_generation(
+    generation_id: int,
+    repo: GenerationRepository = Depends(get_repo),
+):
+    from app.database.models import Variation
+
+    generation = await repo.get_by_id(generation_id)
+    if not generation:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Generation {generation_id} not found.")
+
+    copy_name = f"Copy of {generation.room_type_detected}" if generation.room_type_detected else None
+
+    try:
+        new_gen = Generation(
+            user_id=repo.user_id,
+            original_image_path=generation.original_image_path,
+            image_hash=generation.image_hash,
+            room_type_detected=copy_name,
+            room_confidence=generation.room_confidence,
+            style=generation.style,
+            redesign_prompt=generation.redesign_prompt,
+            prompt_version=generation.prompt_version,
+            analysis_json=generation.analysis_json,
+            parent_generation_id=None,
+            provider=generation.provider,
+            provider_version=generation.provider_version,
+            model_used=generation.model_used,
+            model_version=generation.model_version,
+            status=generation.status,
+            error=generation.error,
+            processing_time_sec=generation.processing_time_sec,
+        )
+        repo.db.add(new_gen)
+        await repo.db.flush()
+
+        for v in generation.variations:
+            new_var = Variation(
+                generation_id=new_gen.id,
+                variation_number=v.variation_number,
+                image_path=v.image_path,
+                seed=v.seed,
+                control_image_path=v.control_image_path,
+            )
+            repo.db.add(new_var)
+
+        await repo.db.commit()
+        await repo.db.refresh(new_gen)
+    except Exception as ex:
+        await repo.db.rollback()
+        logger.error(f"Failed to duplicate generation {generation_id}: {ex}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An unexpected error occurred while duplicating the project."
+        )
+
+    asyncio.create_task(asyncio.to_thread(invalidate_history_cache, repo.user_id))
+    logger.info(f"Duplicated Generation id={generation_id} -> new id={new_gen.id}")
+
+    return new_gen
+
+
 async def _collect_and_prepare_delete(repo: GenerationRepository, generation) -> list[str]:
     """Re-parents children and returns the list of storage files safe to delete
     (i.e. not still referenced by any other generation). Does NOT delete the DB row itself."""

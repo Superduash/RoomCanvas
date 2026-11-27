@@ -1,10 +1,10 @@
-import { memo, useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import { Trash2, ImagePlus, MoreVertical, Edit2, Download, Eye } from 'lucide-react';
+import { memo, useState, useEffect, useCallback } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Trash2, ImagePlus, MoreVertical, Edit2, Download, Eye, Copy } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { type Project } from '../../api/types';
 import { resolveImageUrl } from '../../api/client';
-import { useDeleteProject, useRenameGeneration } from '../../api/queries';
+import { useDeleteProject, useRenameGeneration, useDuplicateProject } from '../../api/queries';
 import { Badge } from '../primitives/Badge';
 import { Button } from '../primitives/Button';
 import { Dialog } from '../primitives/Dialog';
@@ -17,24 +17,79 @@ import { CompareSlider } from '../results/CompareSlider';
 
 interface HistoryCardProps {
   project: Project;
+  displayTitle?: string;
   viewMode?: 'grid' | 'list';
 }
 
-export const HistoryCard = memo(function HistoryCard({ project: p, viewMode = 'grid' }: HistoryCardProps) {
+export const HistoryCard = memo(function HistoryCard({
+  project: p,
+  displayTitle,
+  viewMode = 'grid',
+}: HistoryCardProps) {
+  const navigate = useNavigate();
+  const projectTitle = displayTitle || p.room_type_detected || 'Untitled Design';
+  const designType = formatStyleName(p.style);
+
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [renameTitle, setRenameTitle] = useState(p.room_type_detected || '');
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
+  const [renameTitle, setRenameTitle] = useState(projectTitle);
   const [isHovering, setIsHovering] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
+
   const deleteProject = useDeleteProject();
   const renameGen = useRenameGeneration();
-  
+  const duplicateProject = useDuplicateProject();
+
   const g = p.latest_generation;
 
   const thumbnail = g.variations[0]?.image_path
     ? resolveImageUrl(g.variations[0].image_path, 400)
     : resolveImageUrl(p.original_image_path, 400);
+
+  // Keep rename input synced when title changes externally
+  useEffect(() => {
+    setRenameTitle(projectTitle);
+  }, [projectTitle]);
+
+  // Close context menu on Escape or scroll
+  useEffect(() => {
+    if (!contextMenu && !menuOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setContextMenu(null);
+        setMenuOpen(false);
+      }
+    };
+    const handleScroll = () => {
+      setContextMenu(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleScroll);
+    };
+  }, [contextMenu, menuOpen]);
+
+  const closeAllMenus = useCallback(() => {
+    setMenuOpen(false);
+    setContextMenu(null);
+  }, []);
+
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenuOpen(false);
+    // Clamp coordinates so menu stays within viewport
+    const menuW = 196;
+    const menuH = 220;
+    const x = Math.min(e.clientX, window.innerWidth - menuW - 12);
+    const y = Math.min(e.clientY, window.innerHeight - menuH - 12);
+    setContextMenu({ x: Math.max(8, x), y: Math.max(8, y) });
+  };
 
   const handleDelete = async () => {
     try {
@@ -53,14 +108,26 @@ export const HistoryCard = memo(function HistoryCard({ project: p, viewMode = 'g
     try {
       await renameGen.mutateAsync({ id: p.id, title: renameTitle.trim() });
       setRenameOpen(false);
-      toast.success('Project renamed successfully');
+      toast.success('Project renamed');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unknown error';
       toast.error(getFriendlyApiError(err, `Rename failed: ${msg}`));
     }
   };
 
+  const handleDuplicate = async () => {
+    closeAllMenus();
+    try {
+      await duplicateProject.mutateAsync(p.id);
+      toast.success('Design duplicated');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unknown error';
+      toast.error(getFriendlyApiError(err, `Duplicate failed: ${msg}`));
+    }
+  };
+
   const handleDownload = async () => {
+    closeAllMenus();
     const path = g.variations[0]?.image_path;
     if (!path) {
       toast.error('No generated image available to download.');
@@ -74,7 +141,7 @@ export const HistoryCard = memo(function HistoryCard({ project: p, viewMode = 'g
       const blobUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = blobUrl;
-      link.download = `roomcanvas-${g.id}.png`;
+      link.download = `${projectTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${g.id}.png`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -84,7 +151,6 @@ export const HistoryCard = memo(function HistoryCard({ project: p, viewMode = 'g
       const msg = err instanceof Error ? err.message : 'Unknown error';
       toast.error(getFriendlyApiError(err, `Download failed: ${msg}. Try right-clicking the image and saving.`));
     }
-    setMenuOpen(false);
   };
 
   const statusBadge = () => {
@@ -113,35 +179,98 @@ export const HistoryCard = memo(function HistoryCard({ project: p, viewMode = 'g
 
   const originalSrc = resolveImageUrl(p.original_image_path, 400);
 
+  const renderMenuItems = (onDone: () => void) => (
+    <>
+      <button
+        className="flex items-center gap-2.5 px-3 py-2 text-sm text-text-primary hover:bg-surface-alt transition-colors text-left w-full"
+        onClick={() => {
+          onDone();
+          navigate(`/results/${p.id}`);
+        }}
+        role="menuitem"
+      >
+        <Eye className="h-4 w-4 text-text-tertiary" /> Open Design
+      </button>
+      <button
+        className="flex items-center gap-2.5 px-3 py-2 text-sm text-text-primary hover:bg-surface-alt transition-colors text-left w-full"
+        onClick={() => {
+          onDone();
+          setRenameTitle(projectTitle);
+          setRenameOpen(true);
+        }}
+        role="menuitem"
+      >
+        <Edit2 className="h-4 w-4 text-text-tertiary" /> Rename
+      </button>
+      <button
+        className="flex items-center gap-2.5 px-3 py-2 text-sm text-text-primary hover:bg-surface-alt transition-colors text-left w-full disabled:opacity-50"
+        onClick={handleDuplicate}
+        disabled={duplicateProject.isPending}
+        role="menuitem"
+      >
+        <Copy className="h-4 w-4 text-text-tertiary" /> {duplicateProject.isPending ? 'Duplicating...' : 'Duplicate'}
+      </button>
+      {g.variations.length > 0 && (
+        <button
+          className="flex items-center gap-2.5 px-3 py-2 text-sm text-text-primary hover:bg-surface-alt transition-colors text-left w-full"
+          onClick={handleDownload}
+          role="menuitem"
+        >
+          <Download className="h-4 w-4 text-text-tertiary" /> Download
+        </button>
+      )}
+      <div className="h-px bg-border my-1" />
+      <button
+        className="flex items-center gap-2.5 px-3 py-2 text-sm text-danger hover:bg-danger-subtle transition-colors text-left w-full"
+        onClick={() => {
+          onDone();
+          setDeleteOpen(true);
+        }}
+        role="menuitem"
+      >
+        <Trash2 className="h-4 w-4" /> Delete
+      </button>
+    </>
+  );
+
   return (
     <>
-      <div 
+      <div
         className={cn(
-          "flex rounded-2xl border border-border bg-surface shadow-sm group hover:border-accent/40 transition-all duration-base relative overflow-hidden break-inside-avoid",
-          viewMode === 'grid' ? 'flex-col' : 'flex-row h-32 items-center pr-3',
-          menuOpen ? "z-50" : "z-10"
+          'flex rounded-2xl border border-border bg-surface shadow-sm group hover:border-accent/40 transition-all duration-base relative overflow-hidden',
+          viewMode === 'grid' ? 'flex-col h-full' : 'flex-row h-32 items-center pr-3',
+          menuOpen ? 'z-50' : 'z-10'
         )}
         onMouseEnter={() => setIsHovering(true)}
         onMouseLeave={() => setIsHovering(false)}
+        onContextMenu={handleContextMenu}
       >
         {/* Thumbnail Hero */}
-        <Link 
-          to={`/results/${p.id}`} 
+        <Link
+          to={`/results/${p.id}`}
           className={cn(
-            "block relative overflow-hidden bg-surface-alt",
-            viewMode === 'grid' ? 'w-full' : 'w-48 h-full shrink-0'
+            'block relative overflow-hidden bg-surface-alt',
+            viewMode === 'grid' ? 'w-full aspect-[4/3]' : 'w-48 h-full shrink-0'
           )}
         >
           <div className="w-full h-full relative">
+            {!imgLoaded && (
+              <div className="absolute inset-0 bg-surface-alt animate-pulse" />
+            )}
             <img
               src={thumbnail}
-              alt={`${p.room_type_detected ?? 'Room'} design`}
-              className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03]"
+              alt={`${projectTitle} (${designType})`}
+              className={cn(
+                'w-full h-full object-cover transition-all duration-300 ease-out group-hover:scale-[1.03]',
+                imgLoaded ? 'opacity-100' : 'opacity-0'
+              )}
               loading="lazy"
               decoding="async"
-              style={viewMode === 'grid' ? { minHeight: '200px' } : undefined}
+              onLoad={() => setImgLoaded(true)}
               onError={(e) => {
-                e.currentTarget.src = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300' fill='%23f3f4f6'%3E%3Crect width='400' height='300'/%3E%3Ctext x='50%25' y='50%25' text-anchor='middle' font-family='sans-serif' font-size='16' fill='%239ca3af'%3EImage Unavailable%3C/text%3E%3C/svg%3E";
+                setImgLoaded(true);
+                e.currentTarget.src =
+                  "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300' fill='%23f3f4f6'%3E%3Crect width='400' height='300'/%3E%3Ctext x='50%25' y='50%25' text-anchor='middle' font-family='sans-serif' font-size='16' fill='%239ca3af'%3EImage Unavailable%3C/text%3E%3C/svg%3E";
               }}
             />
             {/* Quick Preview overlay */}
@@ -160,119 +289,102 @@ export const HistoryCard = memo(function HistoryCard({ project: p, viewMode = 'g
             </AnimatePresence>
           </div>
 
-          {/* Gradient Overlay for badges & text */}
+          {/* Gradient Overlay for bottom design-type text */}
           <div className="absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/80 via-black/40 to-transparent pointer-events-none z-30" />
-          
-          <div className="absolute top-3 left-3 flex flex-wrap gap-1.5 z-30">
-             <Badge variant="outline" className="bg-surface/90 backdrop-blur-sm border-none shadow-xs text-text-primary hidden sm:inline-flex">
-               {formatStyleName(p.style)}
-             </Badge>
-             {statusBadge()}
-          </div>
-          
+
+          {/* Status Badge only when pending/failed (never covers Original badge) */}
+          {statusBadge() && (
+            <div className="absolute top-3 right-3 z-30">
+              {statusBadge()}
+            </div>
+          )}
+
           {viewMode === 'grid' && (
-            <div className="absolute bottom-3 left-4 right-4 flex justify-between items-end z-30">
+            <div className="absolute bottom-3 left-4 right-4 flex justify-between items-end z-30 pointer-events-none">
               <div>
-                <h3 className="text-sm font-semibold text-white leading-snug drop-shadow-md mb-0.5 line-clamp-1">
-                  {p.room_type_detected ?? 'Untitled Space'}
-                </h3>
+                <p className="text-sm font-semibold text-white leading-snug drop-shadow-md mb-0.5 line-clamp-1">
+                  {designType}
+                </p>
                 <span className="text-white/80 text-[11px] font-medium drop-shadow-md">
-                   {formatRelativeTime(p.last_updated_at)}
+                  {formatRelativeTime(p.last_updated_at)}
                 </span>
               </div>
             </div>
           )}
         </Link>
 
-        {/* Card Body - Action Row / Details */}
-        <div className={cn(
-          "flex items-center justify-between bg-surface z-30 flex-1",
-          viewMode === 'grid' ? 'p-3' : 'px-5 py-3 h-full'
-        )}>
+        {/* Card Body - Project Name & Action Menu */}
+        <div
+          className={cn(
+            'flex items-center justify-between bg-surface z-30 flex-1 min-w-0',
+            viewMode === 'grid' ? 'px-3.5 py-2.5' : 'px-5 py-3 h-full'
+          )}
+        >
           {viewMode === 'list' ? (
             <div className="flex-1 min-w-0 mr-4">
-              <Link to={`/results/${p.id}`} className="block focus-visible:outline-none focus-visible:underline decoration-accent">
+              <Link
+                to={`/results/${p.id}`}
+                className="block focus-visible:outline-none focus-visible:underline decoration-accent"
+              >
                 <h3 className="text-base font-semibold text-text-primary mb-1 truncate">
-                  {p.room_type_detected ?? 'Untitled Space'}
+                  {projectTitle}
                 </h3>
                 <div className="flex items-center gap-2 text-xs text-text-secondary">
+                  <span>{designType}</span>
+                  <span>&bull;</span>
                   <span>{formatRelativeTime(p.last_updated_at)}</span>
                   <span>&bull;</span>
-                  <span>{formatStyleName(p.style)}</span>
-                  <span>&bull;</span>
-                  <span>{p.version_count} {p.version_count === 1 ? 'Version' : 'Versions'}</span>
+                  <span>
+                    {p.version_count} {p.version_count === 1 ? 'Version' : 'Versions'}
+                  </span>
                 </div>
               </Link>
             </div>
           ) : (
-            <Link to={`/results/${p.id}`} className="flex-1">
-              <Button variant="ghost" size="sm" className="w-full justify-start text-text-secondary hover:text-text-primary">
-                Open Design
-              </Button>
+            <Link
+              to={`/results/${p.id}`}
+              className="flex-1 min-w-0 mr-2 py-1 focus-visible:outline-none focus-visible:underline decoration-accent"
+              title={projectTitle}
+            >
+              <h3 className="text-sm font-medium text-text-primary truncate group-hover:text-accent transition-colors">
+                {projectTitle}
+              </h3>
             </Link>
           )}
 
-          {/* Action Menu */}
-          <div className="relative">
+          {/* Action Menu (3-dot button) */}
+          <div className="relative shrink-0">
             <button
               className="flex items-center justify-center h-8 w-8 rounded-full text-text-secondary hover:text-text-primary hover:bg-surface-alt transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               onClick={(e) => {
                 e.preventDefault();
-                setMenuOpen(!menuOpen);
+                e.stopPropagation();
+                setContextMenu(null);
+                setMenuOpen((prev) => !prev);
               }}
               aria-label="More actions"
               aria-expanded={menuOpen}
             >
               <MoreVertical className="h-4 w-4" />
             </button>
-            
+
             <AnimatePresence>
               {menuOpen && (
                 <>
-                  <div 
-                    className="fixed inset-0 z-10" 
+                  <div
+                    className="fixed inset-0 z-10"
                     onClick={() => setMenuOpen(false)}
                     aria-hidden="true"
                   />
                   <motion.div
-                    initial={{ opacity: 0, scale: 0.95, y: -5 }}
+                    initial={{ opacity: 0, scale: 0.95, y: 4 }}
                     animate={{ opacity: 1, scale: 1, y: 0 }}
-                    exit={{ opacity: 0, scale: 0.95, y: -5 }}
-                    transition={{ duration: 0.15 }}
-                    className="absolute right-0 bottom-full mb-1 w-48 bg-surface rounded-lg shadow-xl border border-border z-50 py-1 flex flex-col"
+                    exit={{ opacity: 0, scale: 0.95, y: 4 }}
+                    transition={{ duration: 0.14 }}
+                    className="absolute right-0 bottom-full mb-1 w-48 bg-surface rounded-xl shadow-xl border border-border z-50 py-1.5 flex flex-col"
                     role="menu"
                   >
-                    <Link
-                      to={`/results/${p.id}`}
-                      className="flex items-center gap-2 px-3 py-2 text-sm text-text-primary hover:bg-surface-alt transition-colors"
-                      role="menuitem"
-                    >
-                      <Eye className="h-4 w-4 text-text-tertiary" /> View Project
-                    </Link>
-                    <button
-                      className="flex items-center gap-2 px-3 py-2 text-sm text-text-primary hover:bg-surface-alt transition-colors text-left w-full"
-                      onClick={() => { setMenuOpen(false); setRenameOpen(true); }}
-                      role="menuitem"
-                    >
-                      <Edit2 className="h-4 w-4 text-text-tertiary" /> Rename
-                    </button>
-                    {g.variations.length > 0 && (
-                      <button
-                        className="flex items-center gap-2 px-3 py-2 text-sm text-text-primary hover:bg-surface-alt transition-colors text-left w-full"
-                        onClick={handleDownload}
-                        role="menuitem"
-                      >
-                        <Download className="h-4 w-4 text-text-tertiary" /> Download
-                      </button>
-                    )}
-                    <div className="h-px bg-border my-1" />
-                    <button
-                      className="flex items-center gap-2 px-3 py-2 text-sm text-danger hover:bg-danger-subtle transition-colors text-left w-full"
-                      onClick={() => { setMenuOpen(false); setDeleteOpen(true); }}
-                      role="menuitem"
-                    >
-                      <Trash2 className="h-4 w-4" /> Delete Project
-                    </button>
+                    {renderMenuItems(() => setMenuOpen(false))}
                   </motion.div>
                 </>
               )}
@@ -280,6 +392,34 @@ export const HistoryCard = memo(function HistoryCard({ project: p, viewMode = 'g
           </div>
         </div>
       </div>
+
+      {/* Google Docs-style Right-Click Context Menu */}
+      <AnimatePresence>
+        {contextMenu && (
+          <>
+            <div
+              className="fixed inset-0 z-[90]"
+              onClick={() => setContextMenu(null)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setContextMenu(null);
+              }}
+              aria-hidden="true"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              transition={{ duration: 0.12 }}
+              style={{ top: contextMenu.y, left: contextMenu.x }}
+              className="fixed w-48 bg-surface rounded-xl shadow-2xl border border-border z-[100] py-1.5 flex flex-col"
+              role="menu"
+            >
+              {renderMenuItems(() => setContextMenu(null))}
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
 
       {/* Delete Project Dialog */}
       <Dialog
@@ -289,7 +429,7 @@ export const HistoryCard = memo(function HistoryCard({ project: p, viewMode = 'g
         description="This will permanently delete this project and all of its refinements. This action cannot be undone."
       >
         <p className="text-text-secondary text-sm mb-6">
-          Are you sure you want to delete this project? This will permanently remove the original photo, all generated variations, and refinements.
+          Are you sure you want to delete <strong className="text-text-primary">{projectTitle}</strong>? This will permanently remove the original photo, all generated variations, and refinements.
         </p>
         <div className="flex flex-wrap justify-end gap-3">
           <Button variant="ghost" onClick={() => setDeleteOpen(false)} disabled={deleteProject.isPending}>
@@ -338,22 +478,20 @@ export const HistoryCard = memo(function HistoryCard({ project: p, viewMode = 'g
 }, (prev, next) => {
   return (
     prev.project.id === next.project.id &&
-    prev.project.last_updated_at === next.project.last_updated_at
+    prev.project.last_updated_at === next.project.last_updated_at &&
+    prev.project.room_type_detected === next.project.room_type_detected &&
+    prev.displayTitle === next.displayTitle &&
+    prev.viewMode === next.viewMode
   );
 });
 
 export function HistoryCardSkeleton() {
   return (
-    <div className="flex flex-col rounded-2xl border border-border bg-surface p-0 overflow-hidden break-inside-avoid shadow-sm mb-6">
-      <Skeleton className="w-full aspect-square rounded-none" />
-      <div className="p-5 space-y-3">
-        <Skeleton className="h-5 w-2/3" />
-        <Skeleton className="h-3 w-full" />
-        <Skeleton className="h-3 w-4/5" />
-        <div className="flex justify-between items-center pt-3 mt-2 border-t border-border">
-          <Skeleton className="h-4 w-20" />
-          <Skeleton className="h-6 w-6 rounded-md" />
-        </div>
+    <div className="flex flex-col rounded-2xl border border-border bg-surface overflow-hidden shadow-sm">
+      <Skeleton className="w-full aspect-[4/3] rounded-none" />
+      <div className="px-3.5 py-3 flex items-center justify-between">
+        <Skeleton className="h-4 w-2/3" />
+        <Skeleton className="h-6 w-6 rounded-full" />
       </div>
     </div>
   );
@@ -366,7 +504,7 @@ export function EmptyHistory() {
       <div className="mb-8 relative flex items-center justify-center" aria-hidden="true">
         <div className="absolute inset-0 bg-accent/5 rounded-full blur-2xl scale-150" />
         <div className="relative h-32 w-48 border border-dashed border-border-strong rounded-2xl flex items-center justify-center bg-surface">
-           <ImagePlus className="h-8 w-8 text-text-tertiary" />
+          <ImagePlus className="h-8 w-8 text-text-tertiary" />
         </div>
       </div>
       <h2 className="text-2xl font-semibold tracking-tight text-text-primary mb-3">
