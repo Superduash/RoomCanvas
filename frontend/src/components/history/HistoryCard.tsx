@@ -257,11 +257,20 @@ export const HistoryCard = memo(function HistoryCard({
             {!imgLoaded && (
               <div className="absolute inset-0 bg-surface-alt animate-pulse" />
             )}
+            {/* Subtle blurred ambient backdrop so portrait/square images never crop or show harsh bars */}
+            {imgLoaded && (
+              <img
+                src={thumbnail}
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 w-full h-full object-cover blur-xl opacity-35 scale-110 pointer-events-none"
+              />
+            )}
             <img
               src={thumbnail}
               alt={`${projectTitle} (${designType})`}
               className={cn(
-                'w-full h-full object-cover transition-all duration-300 ease-out group-hover:scale-[1.03]',
+                'relative z-10 w-full h-full object-contain transition-all duration-300 ease-out group-hover:scale-[1.02]',
                 imgLoaded ? 'opacity-100' : 'opacity-0'
               )}
               loading="lazy"
@@ -281,9 +290,14 @@ export const HistoryCard = memo(function HistoryCard({
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: 0.2 }}
-                  className="absolute inset-0 z-20 bg-surface"
+                  className="absolute inset-0 z-20 bg-surface/95 backdrop-blur-md"
                 >
-                  <CompareSlider beforeSrc={originalSrc} afterSrc={thumbnail} />
+                  <CompareSlider
+                    beforeSrc={originalSrc}
+                    afterSrc={thumbnail}
+                    fillParent
+                    objectFit="contain"
+                  />
                 </motion.div>
               )}
             </AnimatePresence>

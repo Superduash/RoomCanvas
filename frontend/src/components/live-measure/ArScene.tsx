@@ -1,13 +1,15 @@
 import { useState, useRef, useEffect, useMemo, useCallback } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
+import { Canvas } from '@react-three/fiber';
 import { createXRStore, XR } from '@react-three/xr';
 import * as THREE from 'three';
 import { Reticle } from './Reticle';
-import { MeasurementLine } from './MeasurementLine';
+import { MeasurementLine, type CompletedMeasurement } from './MeasurementLine';
 import { CaptureButton } from './CaptureButton';
-import { formatDistanceAuto, getDistanceInMeters } from '../../lib/arMath';
+import { formatDistanceAuto, getDistanceInMeters, type MeasureUnit } from '../../lib/arMath';
+import { requestCameraPermission, type CameraPermissionState } from '../../lib/permissions';
 import { Button } from '../primitives/Button';
-import { X } from 'lucide-react';
+import { X, Undo2, Trash2, Ruler, Camera, Settings as SettingsIcon } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { logger } from '../../lib/logger';
 
 interface ArSceneProps {
@@ -15,41 +17,23 @@ interface ArSceneProps {
   onSessionEnd: () => void;
   sessionActive?: boolean;
   onUnsupported?: () => void;
+  cameraPermission: CameraPermissionState;
+  onPermissionChange: (state: CameraPermissionState) => void;
 }
 
-function MeasureLogic({ pointA, pointB }: any) {
-  // We use this ref to show the line updating live before point B is captured
-  const livePointRef = useRef<THREE.Vector3 | null>(null);
-
-  useFrame(() => {
-    // Reticle updates hitMatrixRef and passes it to ArScene via state/ref.
-  });
-
-  return (
-    <>
-      <ambientLight intensity={1} />
-      <directionalLight position={[10, 10, 10]} />
-      
-      {/* Show the final locked line if both points exist */}
-      {pointA && pointB && (
-        <MeasurementLine pointA={pointA} pointB={pointB} />
-      )}
-
-      {/* Show the live preview line if point A exists but B is not yet captured */}
-      {pointA && !pointB && (
-        <MeasurementLine pointA={pointA} isLive livePointRef={livePointRef} />
-      )}
-    </>
-  );
-}
-
-export function ArScene({ onSessionStart, onSessionEnd, sessionActive, onUnsupported }: ArSceneProps) {
+export function ArScene({
+  onSessionStart,
+  onSessionEnd,
+  sessionActive,
+  onUnsupported,
+  cameraPermission,
+  onPermissionChange,
+}: ArSceneProps) {
   const [overlayElement, setOverlayElement] = useState<HTMLDivElement | null>(null);
-  
-  // 4. Stabilize XR Store
+
   const store = useMemo(() => {
     if (!overlayElement) return null;
-    return createXRStore({ 
+    return createXRStore({
       domOverlay: { root: overlayElement } as any,
       requiredFeatures: ['hit-test'],
       optionalFeatures: ['local-floor'],
@@ -64,17 +48,26 @@ export function ArScene({ onSessionStart, onSessionEnd, sessionActive, onUnsuppo
     } as any);
   }, [overlayElement]);
 
-  // 10. Cleanup XR session on unmount or visibility change
+  const [pointA, setPointA] = useState<THREE.Vector3 | null>(null);
+  const [measurements, setMeasurements] = useState<CompletedMeasurement[]>([]);
+  const [unit, setUnit] = useState<MeasureUnit>('metric');
+  const [isSurfaceFound, setIsSurfaceFound] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [isCanvasReady, setIsCanvasReady] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
+
+  const hitPositionRef = useRef<THREE.Vector3 | null>(null);
+  const liveDistanceTextRef = useRef<HTMLSpanElement | null>(null);
+  const nextIdRef = useRef(1);
+
+  // Cleanup XR session on unmount or tab background
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.visibilityState !== 'visible' && sessionActive) {
         try {
           const session = (store as any)?.getState?.()?.session;
-          if (session) {
-            logger.debug('[WebXR] Cleaning up session due to visibility change');
-            session.end().catch(() => {});
-          }
-        } catch (e) {
+          if (session) session.end().catch(() => {});
+        } catch {
           // ignore
         } finally {
           onSessionEnd();
@@ -86,222 +79,294 @@ export function ArScene({ onSessionStart, onSessionEnd, sessionActive, onUnsuppo
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       try {
         const session = (store as any)?.getState?.()?.session;
-        if (session) {
-          logger.debug('[WebXR] Cleaning up session on unmount');
-          session.end().catch(() => {});
-        }
-      } catch (e) {}
+        if (session) session.end().catch(() => {});
+      } catch {
+        // ignore
+      }
     };
   }, [sessionActive, store, onSessionEnd]);
 
-  const [pointA, setPointA] = useState<THREE.Vector3 | null>(null);
-  const [pointB, setPointB] = useState<THREE.Vector3 | null>(null);
-  // const [distance, setDistance] = useState<number | null>(null); // Unused, display is tracked
-  const [distanceDisplay, setDistanceDisplay] = useState<string | null>(null);
-  
-  const hitMatrixRef = useRef<THREE.Matrix4 | null>(null);
-  const [isSurfaceFound, setIsSurfaceFound] = useState(false);
-  
-  const [cameraError, setCameraError] = useState<string | null>(null);
-  
-  // 2. Canvas Initialization Race
-  const [isCanvasReady, setIsCanvasReady] = useState(false);
-  
-  // 5. Prevent Double Session Starts
-  const [isStarting, setIsStarting] = useState(false);
-
   const handleCapture = useCallback(() => {
-    if (!isSurfaceFound || !hitMatrixRef.current) return;
+    if (!isSurfaceFound || !hitPositionRef.current) return;
 
-    // 1. Capture the exact current frame position from the ref
-    const currentPos = new THREE.Vector3().setFromMatrixPosition(hitMatrixRef.current);
+    const currentPos = hitPositionRef.current.clone();
 
     if (!pointA) {
       setPointA(currentPos);
     } else {
       const dist = getDistanceInMeters(pointA, currentPos);
-      logger.debug(`[Measure] Captured final distance. Raw: ${dist} meters. Display: ${formatDistanceAuto(dist)}`);
-      setPointB(currentPos);
-      setDistanceDisplay(formatDistanceAuto(dist));
+      if (dist < 0.005) return; // Ignore accidental double tap at exact same spot
+      const completed: CompletedMeasurement = {
+        id: nextIdRef.current++,
+        pointA: pointA.clone(),
+        pointB: currentPos,
+        distanceMeters: dist,
+      };
+      setMeasurements((prev) => [...prev, completed]);
+      setPointA(null);
     }
   }, [isSurfaceFound, pointA]);
 
-  const handleMeasureAgain = useCallback(() => {
+  const handleUndo = useCallback(() => {
+    if (pointA) {
+      setPointA(null);
+    } else {
+      setMeasurements((prev) => prev.slice(0, -1));
+    }
+  }, [pointA]);
+
+  const handleClearAll = useCallback(() => {
     setPointA(null);
-    setPointB(null);
-    setDistanceDisplay(null);
+    setMeasurements([]);
   }, []);
 
-  // 6. Await XR Initialization
-  const startAR = async () => {
-    if (isStarting) {
-      logger.debug('[WebXR] Session start already in progress. Ignoring duplicate click.');
-      return;
-    }
-    
-    if (!store || !isCanvasReady) {
-      logger.debug('[WebXR] Attempted to start AR before store or canvas was ready.');
-      return;
-    }
+  const toggleUnit = useCallback(() => {
+    setUnit((prev) => (prev === 'metric' ? 'imperial' : 'metric'));
+  }, []);
+
+  const startAR = useCallback(async () => {
+    if (isStarting || !store || !isCanvasReady) return;
 
     setIsStarting(true);
     setCameraError(null);
-    const startTime = performance.now();
-    
-    try {
-      logger.debug('[WebXR] Starting AR...');
 
-      // 9. Camera Permission Flow
-      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        logger.debug('[WebXR] Requesting camera permissions...');
-        try {
-          const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-          logger.debug('[WebXR] Camera ready. Releasing tracks for XR.');
-          // Immediately stop tracks so WebXR can take exclusive control of the camera
-          stream.getTracks().forEach(track => track.stop());
-        } catch (mediaErr: any) {
-          logger.warn('[WebXR] Media access error:', mediaErr);
-          if (mediaErr.name === 'NotAllowedError' || mediaErr.message?.includes('Permission')) {
-            throw new Error("Camera permission was denied. Please enable camera access in your browser settings.");
-          } else if (mediaErr.name === 'NotFoundError') {
-            throw new Error("No camera found on this device.");
-          } else if (mediaErr.name === 'NotReadableError') {
-            throw new Error("Camera is already in use by another application.");
-          }
-          throw mediaErr;
-        }
+    try {
+      // Explicitly request camera permission before entering WebXR
+      const permResult = await requestCameraPermission();
+      onPermissionChange(permResult.state);
+
+      if (permResult.state !== 'granted') {
+        setCameraError(
+          permResult.error ||
+            'Camera permission is required for Live AR Measurement.'
+        );
+        return;
       }
 
-      logger.debug(`[WebXR] Entering AR Session. Elapsed time: ${Math.round(performance.now() - startTime)}ms`);
       try {
-        await store.enterAR();
+        const session = await store.enterAR();
+        if (session) {
+          session.addEventListener('end', () => {
+            onSessionEnd();
+          });
+        }
+        onSessionStart();
       } catch (err: any) {
-        const elapsed = Math.round(performance.now() - startTime);
-        logger.debug(`[WebXR] AR session request rejected (device/GPU does not support the requested features). Elapsed: ${elapsed}ms, Browser: ${navigator.userAgent}`, err);
-        
-        // Go straight to fallback on ANY session start error instead of retrying
+        logger.debug('[WebXR] AR session rejected:', err);
         if (onUnsupported) {
           setCameraError(null);
           onUnsupported();
         } else {
-          logger.warn('[WebXR] AR unsupported and no fallback handler was provided.', err);
-          setCameraError(err.message || 'Unknown error occurred while starting AR.');
+          setCameraError(err?.message || 'Unable to start AR session on this device.');
         }
-        return;
       }
-      
-      logger.debug('[WebXR] AR session started successfully.');
-      onSessionStart();
     } finally {
       setIsStarting(false);
     }
-  };
+  }, [isStarting, store, isCanvasReady, onPermissionChange, onSessionStart, onSessionEnd, onUnsupported]);
 
   const handleExit = useCallback(() => {
-    logger.debug('[WebXR] AR session ended by user.');
     try {
       const session = (store as any)?.getState?.()?.session;
       if (session) {
         session.end().catch(() => {});
       }
-    } catch (e) {
-      // Ignore errors if session is already ended
+    } catch {
+      // ignore
     } finally {
       onSessionEnd();
     }
   }, [store, onSessionEnd]);
 
-  // 11. Logging lifecycle
-  useEffect(() => {
-    if (isCanvasReady) logger.debug('[WebXR] Canvas mounted, renderer created');
-  }, [isCanvasReady]);
-
-  useEffect(() => {
-    if (store) logger.debug('[WebXR] XR store connected');
-  }, [store]);
-
   return (
     <>
-      <div 
-        ref={setOverlayElement} 
+      {/* WebXR DOM Overlay — always mounted so enterAR() has a valid visible root */}
+      <div
+        ref={setOverlayElement}
         id="xr-overlay"
-        className="fixed inset-0 pointer-events-none z-40 hidden" 
-        style={{ display: sessionActive ? 'block' : 'none' }}
+        className="fixed inset-0 z-40 pointer-events-none"
       >
         {sessionActive && (
-          <>
-            <div className="absolute top-4 left-4 right-4 flex justify-end pointer-events-auto">
-              <Button 
-                variant="secondary" 
-                size="sm" 
-                icon={<X size={16} />}
-                onClick={handleExit}
-              >
-                Exit
-              </Button>
+          <div className="relative w-full h-full flex flex-col justify-between p-4 pt-[max(16px,env(safe-area-inset-top))] pb-[max(24px,env(safe-area-inset-bottom))]">
+            {/* Top Bar */}
+            <div className="flex items-center justify-between gap-2 pointer-events-auto">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExit}
+                  className="flex items-center gap-1.5 rounded-full bg-black/60 backdrop-blur-md border border-white/15 px-3.5 py-2 text-xs font-semibold text-white shadow-lg active:scale-95 transition-transform"
+                  aria-label="Exit AR"
+                >
+                  <X size={15} />
+                  <span>Exit</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleUnit}
+                  className="flex items-center gap-1.5 rounded-full bg-black/60 backdrop-blur-md border border-white/15 px-3.5 py-2 text-xs font-semibold text-white shadow-lg active:scale-95 transition-transform"
+                  aria-label="Toggle measurement unit"
+                >
+                  <Ruler size={14} />
+                  <span>{unit === 'metric' ? 'cm / m' : 'ft / in'}</span>
+                </button>
+              </div>
+
+              {(pointA || measurements.length > 0) && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleUndo}
+                    className="flex items-center justify-center h-9 w-9 rounded-full bg-black/60 backdrop-blur-md border border-white/15 text-white shadow-lg active:scale-95 transition-transform"
+                    aria-label="Undo last point"
+                    title="Undo"
+                  >
+                    <Undo2 size={16} />
+                  </button>
+                  {measurements.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleClearAll}
+                      className="flex items-center justify-center h-9 w-9 rounded-full bg-black/60 backdrop-blur-md border border-white/15 text-white shadow-lg active:scale-95 transition-transform"
+                      aria-label="Clear all measurements"
+                      title="Clear All"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
-            
-            {/* 2. Unified disable state - depends directly on isSurfaceFound */}
-            {(!pointA || !pointB) ? (
-              <div className="pointer-events-auto">
-                <CaptureButton onClick={handleCapture} disabled={!isSurfaceFound} />
-              </div>
-            ) : (
-              <div className="absolute bottom-8 left-0 right-0 flex flex-col items-center justify-center pointer-events-auto gap-4 px-4">
-                <div className="bg-bg/90 backdrop-blur-md px-8 py-4 rounded-2xl shadow-xl border border-white/20">
-                  <div className="text-4xl font-bold text-white text-center">
-                    {distanceDisplay}
-                  </div>
+
+            {/* Apple Measure-style Top/Center Live Pill */}
+            <div className="flex flex-col items-center pointer-events-none mt-2">
+              {pointA ? (
+                <div className="rounded-full bg-white text-slate-900 px-5 py-2 shadow-2xl border border-black/10">
+                  <span ref={liveDistanceTextRef} className="text-lg font-bold tracking-tight tabular-nums">
+                    Aim at end point
+                  </span>
                 </div>
-                <div className="flex gap-4">
-                  <Button variant="secondary" size="lg" onClick={handleMeasureAgain}>
-                    Measure Again
-                  </Button>
-                  <Button variant="primary" size="lg" onClick={handleExit}>
-                    Done
-                  </Button>
+              ) : (
+                <div className="rounded-full bg-black/60 backdrop-blur-md border border-white/15 px-4 py-1.5 text-xs font-medium text-white/95 shadow-lg">
+                  {isSurfaceFound
+                    ? 'Surface locked — tap + to start measuring'
+                    : 'Move phone slowly to detect a surface'}
                 </div>
-              </div>
-            )}
-          </>
+              )}
+            </div>
+
+            {/* Bottom: Saved measurements + Capture Button */}
+            <div className="flex flex-col items-center gap-3 mb-24 pointer-events-none">
+              {measurements.length > 0 && (
+                <div className="flex flex-wrap justify-center gap-2 max-w-md pointer-events-auto">
+                  {measurements.slice(-4).map((m, idx) => (
+                    <div
+                      key={m.id}
+                      className="rounded-full bg-black/70 backdrop-blur-md border border-white/15 px-3.5 py-1.5 text-xs font-semibold text-white shadow-md tabular-nums"
+                    >
+                      #{measurements.length - Math.min(measurements.length, 4) + idx + 1}:{' '}
+                      {formatDistanceAuto(m.distanceMeters, unit)}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="pointer-events-auto">
+              <CaptureButton onClick={handleCapture} disabled={!isSurfaceFound} />
+            </div>
+          </div>
         )}
       </div>
 
+      {/* Pre-session Launch / Permission Card */}
       {!sessionActive && (
-        <div className="flex flex-col items-center mt-4">
+        <div className="relative z-30 flex flex-col items-center mt-2 px-4 pointer-events-auto">
           {cameraError && (
-            <div className="mb-4 max-w-sm p-3 text-sm text-center text-white bg-red-500/90 rounded-lg shadow-sm border border-red-400">
-              {cameraError}
+            <div className="mb-4 max-w-sm p-4 text-sm text-center rounded-xl bg-danger-subtle border border-danger/30 text-danger space-y-3">
+              <p>{cameraError}</p>
+              <div className="flex items-center justify-center gap-2">
+                <Button variant="secondary" size="sm" onClick={startAR} icon={<Camera size={14} />}>
+                  Retry Permission
+                </Button>
+                <Link to="/settings#ar-permissions">
+                  <Button variant="ghost" size="sm" icon={<SettingsIcon size={14} />}>
+                    Settings
+                  </Button>
+                </Link>
+              </div>
             </div>
           )}
-          <Button 
-            variant="primary" 
-            size="lg" 
-            onClick={startAR} 
-            disabled={!store || !isCanvasReady || isStarting} 
-            className="pointer-events-auto"
+
+          {cameraPermission === 'denied' && !cameraError && (
+            <div className="mb-4 max-w-sm p-4 text-sm text-center rounded-xl bg-surface border border-border text-text-secondary space-y-3 shadow-sm">
+              <p>Camera access is currently blocked. Allow camera permissions to start AR measurement.</p>
+              <div className="flex items-center justify-center gap-2">
+                <Button variant="secondary" size="sm" onClick={startAR} icon={<Camera size={14} />}>
+                  Request Again
+                </Button>
+                <Link to="/settings#ar-permissions">
+                  <Button variant="ghost" size="sm" icon={<SettingsIcon size={14} />}>
+                    Settings
+                  </Button>
+                </Link>
+              </div>
+            </div>
+          )}
+
+          <Button
+            variant="primary"
+            size="lg"
+            onClick={startAR}
+            disabled={!store || !isCanvasReady || isStarting}
+            className="shadow-lg"
           >
-            {(!store || !isCanvasReady) ? 'Initializing AR...' : isStarting ? 'Starting Camera...' : 'Start Measuring'}
+            {!store || !isCanvasReady
+              ? 'Initializing AR...'
+              : isStarting
+              ? 'Requesting Camera...'
+              : cameraPermission === 'granted'
+              ? 'Start AR Measure'
+              : 'Allow Camera & Start AR'}
           </Button>
         </div>
       )}
 
-      {/* 3. Verify Component Hierarchy: Canvas -> XR -> Scene */}
-      <div className="absolute inset-0 -z-10" style={{ visibility: sessionActive ? 'visible' : 'hidden' }}>
-        <Canvas onCreated={() => setIsCanvasReady(true)}>
+      {/* Three.js WebXR Canvas — transparent clearColor so camera passthrough is visible */}
+      <div
+        className="fixed inset-0 z-10 pointer-events-none"
+        style={{ visibility: sessionActive ? 'visible' : 'hidden' }}
+      >
+        <Canvas
+          gl={{ alpha: true, antialias: true, powerPreference: 'high-performance' }}
+          onCreated={({ gl }) => {
+            gl.setClearColor(0x000000, 0);
+            setIsCanvasReady(true);
+          }}
+        >
           {store && (
             <XR store={store}>
-              <Reticle 
-                onHitTestResult={(matrix) => {
-                  hitMatrixRef.current = matrix;
-                  if (matrix && !isSurfaceFound) setIsSurfaceFound(true);
-                  if (!matrix && isSurfaceFound) setIsSurfaceFound(false);
-                }} 
+              <ambientLight intensity={1} />
+              <Reticle
+                hitPositionRef={hitPositionRef}
+                onSurfaceChange={setIsSurfaceFound}
               />
-              <MeasureLogic 
-                pointA={pointA}
-                pointB={pointB}
-              />
+              {measurements.map((m) => (
+                <MeasurementLine
+                  key={m.id}
+                  pointA={m.pointA}
+                  pointB={m.pointB}
+                  unit={unit}
+                />
+              ))}
+              {pointA && (
+                <MeasurementLine
+                  pointA={pointA}
+                  hitPositionRef={hitPositionRef}
+                  isLive
+                  unit={unit}
+                  liveDistanceTextRef={liveDistanceTextRef}
+                />
+              )}
             </XR>
           )}
         </Canvas>

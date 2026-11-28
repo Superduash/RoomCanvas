@@ -8,6 +8,8 @@ interface CompareSliderProps {
   afterSrc: string;
   beforeLabel?: string;
   afterLabel?: string;
+  fillParent?: boolean;
+  objectFit?: 'cover' | 'contain';
   className?: string;
 }
 
@@ -16,6 +18,8 @@ export function CompareSlider({
   afterSrc,
   beforeLabel = 'Original',
   afterLabel = 'Redesigned',
+  fillParent = false,
+  objectFit = 'contain',
   className,
 }: CompareSliderProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -34,6 +38,7 @@ export function CompareSlider({
 
   const [isRevealing, setIsRevealing] = useState(false);
   const [afterLoaded, setAfterLoaded] = useState(false);
+  const [naturalRatio, setNaturalRatio] = useState<number | null>(null);
   const prefersReducedMotion = useRef(
     typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   );
@@ -238,14 +243,20 @@ export function CompareSlider({
     // Check if the image is already fully loaded from browser cache
     if (afterImgRef.current?.complete) {
       setAfterLoaded(true);
+      if (afterImgRef.current.naturalWidth && afterImgRef.current.naturalHeight) {
+        setNaturalRatio(afterImgRef.current.naturalWidth / afterImgRef.current.naturalHeight);
+      }
     }
   }, [afterSrc]);
+
+  const imgFitClass = objectFit === 'cover' ? 'object-cover' : 'object-contain';
 
   return (
     <div
       ref={containerRef}
       className={cn(
-        'relative w-full aspect-[4/3] sm:aspect-[16/10] overflow-hidden bg-transparent select-none touch-none focus:outline-none',
+        'relative w-full overflow-hidden select-none touch-none focus:outline-none',
+        fillParent ? 'h-full bg-transparent' : 'max-h-[75vh] bg-surface-alt/40 mx-auto',
         className
       )}
       tabIndex={0}
@@ -262,7 +273,8 @@ export function CompareSlider({
       style={{
         touchAction: 'none',
         cursor: isRevealing ? 'default' : 'ew-resize',
-        willChange: 'auto'
+        willChange: 'auto',
+        ...(!fillParent ? { aspectRatio: naturalRatio ? String(naturalRatio) : '4 / 3' } : {}),
       }}
     >
       {/* Skeleton overlay while loading */}
@@ -277,12 +289,18 @@ export function CompareSlider({
         ref={afterImgRef}
         src={afterSrc}
         alt={afterLabel}
-        className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none"
+        className={cn('absolute inset-0 w-full h-full object-center pointer-events-none', imgFitClass)}
         draggable={false}
         loading="eager"
         fetchPriority="high"
         decoding="async"
-        onLoad={() => setAfterLoaded(true)}
+        onLoad={(e) => {
+          setAfterLoaded(true);
+          const img = e.currentTarget;
+          if (img.naturalWidth && img.naturalHeight) {
+            setNaturalRatio(img.naturalWidth / img.naturalHeight);
+          }
+        }}
         onError={(e) => {
           e.currentTarget.src = "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300' fill='transparent'%3E%3Crect width='400' height='300'/%3E%3Ctext x='50%25' y='50%25' text-anchor='middle' font-family='sans-serif' font-size='16' fill='%239ca3af'%3EImage Unavailable%3C/text%3E%3C/svg%3E";
         }}
@@ -297,7 +315,7 @@ export function CompareSlider({
         <img
           src={beforeSrc}
           alt={beforeLabel}
-          className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none"
+          className={cn('absolute inset-0 w-full h-full object-center pointer-events-none', imgFitClass)}
           draggable={false}
           loading="eager"
           fetchPriority="high"

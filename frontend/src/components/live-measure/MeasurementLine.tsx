@@ -1,108 +1,101 @@
 import { useRef, useMemo } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import { Html } from '@react-three/drei';
-import { formatDistanceAuto, getDistanceInMeters } from '../../lib/arMath';
+import { formatDistanceAuto, getDistanceInMeters, type MeasureUnit } from '../../lib/arMath';
+
+export interface CompletedMeasurement {
+  id: number;
+  pointA: THREE.Vector3;
+  pointB: THREE.Vector3;
+  distanceMeters: number;
+}
 
 interface MeasurementLineProps {
   pointA: THREE.Vector3;
-  pointB?: THREE.Vector3; // undefined means it's the live growing line
-  livePointRef?: React.MutableRefObject<THREE.Vector3 | null>; // Ref updated every frame for performance
+  pointB?: THREE.Vector3;
+  hitPositionRef?: React.MutableRefObject<THREE.Vector3 | null>;
   isLive?: boolean;
+  unit?: MeasureUnit;
+  liveDistanceTextRef?: React.RefObject<HTMLSpanElement | null>;
 }
 
-export function MeasurementLine({ pointA, pointB, livePointRef, isLive }: MeasurementLineProps) {
+export function MeasurementLine({
+  pointA,
+  pointB,
+  hitPositionRef,
+  isLive,
+  unit = 'metric',
+  liveDistanceTextRef,
+}: MeasurementLineProps) {
   const lineRef = useRef<THREE.Mesh>(null);
-  const labelRef = useRef<HTMLDivElement>(null);
-  
-  // Reusable geometry and material
-  const geometry = useMemo(() => new THREE.CylinderGeometry(0.003, 0.003, 1, 8), []);
-  const material = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, depthTest: false }), []);
-  
-  const markerGeo = useMemo(() => new THREE.SphereGeometry(0.008, 16, 16), []);
+
+  // Reusable geometry and materials
+  const geometry = useMemo(() => new THREE.CylinderGeometry(0.0032, 0.0032, 1, 10), []);
+  const material = useMemo(
+    () => new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, depthTest: false }),
+    []
+  );
+  const markerGeo = useMemo(() => new THREE.SphereGeometry(0.0085, 16, 16), []);
   const markerMat = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ffffff', depthTest: false }), []);
 
-  // Pre-allocate to avoid GC overhead every frame
+  // Pre-allocated math helpers
   const midpoint = useMemo(() => new THREE.Vector3(), []);
   const orientation = useMemo(() => new THREE.Matrix4(), []);
   const upVector = useMemo(() => new THREE.Vector3(0, 1, 0), []);
-  const rotationOffset = useMemo(() => new THREE.Matrix4().set(
-      1, 0, 0, 0,
-      0, 0, 1, 0,
-      0, -1, 0, 0,
-      0, 0, 0, 1
-  ), []);
+  const rotationOffset = useMemo(
+    () =>
+      new THREE.Matrix4().set(
+        1, 0, 0, 0,
+        0, 0, 1, 0,
+        0, -1, 0, 0,
+        0, 0, 0, 1
+      ),
+    []
+  );
 
   useFrame(() => {
-    if (!lineRef.current) return;
-    
-    // Determine current point B
-    let currentB = pointB;
-    if (isLive && livePointRef?.current) {
-      currentB = livePointRef.current;
-    }
+    const mesh = lineRef.current;
+    if (!mesh) return;
 
+    const currentB = isLive ? hitPositionRef?.current : pointB;
     if (!currentB) {
-      lineRef.current.visible = false;
-      if (labelRef.current) labelRef.current.style.opacity = '0';
+      mesh.visible = false;
+      if (isLive && liveDistanceTextRef?.current) {
+        liveDistanceTextRef.current.textContent = 'Aim at end point';
+      }
       return;
     }
 
-    // Calculate distance
     const distance = getDistanceInMeters(pointA, currentB);
-    
-    // Avoid rendering tiny lines to prevent Z-fighting or weird visuals at origin
-    if (distance < 0.01) {
-      lineRef.current.visible = false;
-      if (labelRef.current) labelRef.current.style.opacity = '0';
+    if (distance < 0.005) {
+      mesh.visible = false;
+      if (isLive && liveDistanceTextRef?.current) {
+        liveDistanceTextRef.current.textContent = formatDistanceAuto(0, unit);
+      }
       return;
     }
 
     midpoint.copy(pointA).lerp(currentB, 0.5);
+    mesh.position.copy(midpoint);
+    mesh.scale.set(1, distance, 1);
 
-    // Update cylinder to span from A to B
-    lineRef.current.position.copy(midpoint);
-    lineRef.current.scale.set(1, distance, 1);
-    
-    // Rotate cylinder to point from A to B
     orientation.lookAt(pointA, currentB, upVector);
     orientation.multiply(rotationOffset);
-    lineRef.current.quaternion.setFromRotationMatrix(orientation);
-    lineRef.current.visible = true;
+    mesh.quaternion.setFromRotationMatrix(orientation);
+    mesh.visible = true;
 
-    // Update label text smoothly
-    if (labelRef.current) {
-      labelRef.current.innerText = formatDistanceAuto(distance);
-      labelRef.current.style.opacity = '1';
+    if (isLive && liveDistanceTextRef?.current) {
+      liveDistanceTextRef.current.textContent = formatDistanceAuto(distance, unit);
     }
   });
 
   return (
     <group>
-      {/* Point A Marker */}
-      <mesh position={pointA} geometry={markerGeo} material={markerMat} renderOrder={10} />
-      
-      {/* Point B Marker (only if not live) */}
+      <mesh position={pointA} geometry={markerGeo} material={markerMat} renderOrder={15} />
       {!isLive && pointB && (
-        <mesh position={pointB} geometry={markerGeo} material={markerMat} renderOrder={10} />
+        <mesh position={pointB} geometry={markerGeo} material={markerMat} renderOrder={15} />
       )}
-
-      {/* The connecting line */}
-      <mesh ref={lineRef} geometry={geometry} material={material} visible={false} renderOrder={5}>
-        <Html
-          center
-          sprite
-          zIndexRange={[100, 0]}
-        >
-          <div 
-            ref={labelRef}
-            className="bg-white/95 backdrop-blur-md border border-white/20 shadow-[0_4px_12px_rgba(0,0,0,0.15)] rounded-full px-3 py-1.5 text-sm font-bold text-slate-900 pointer-events-none whitespace-nowrap transition-opacity duration-150 transform -translate-y-8"
-            style={{ opacity: 0 }}
-          >
-            0 cm
-          </div>
-        </Html>
-      </mesh>
+      <mesh ref={lineRef} geometry={geometry} material={material} visible={false} renderOrder={12} />
     </group>
   );
 }

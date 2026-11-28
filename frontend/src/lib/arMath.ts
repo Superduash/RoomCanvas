@@ -1,5 +1,7 @@
 import { Vector3 } from 'three';
 
+export type MeasureUnit = 'metric' | 'imperial';
+
 /**
  * Calculates the Euclidean distance between two points in 3D space.
  * WebXR hit-test points are returned in meters.
@@ -10,7 +12,6 @@ export function getDistanceInMeters(p1: Vector3, p2: Vector3): number {
 
 /**
  * Formats a distance in meters to a readable centimeter string.
- * Example: 1.423 meters -> "142.3 cm"
  */
 export function formatDistanceToCm(distanceMeters: number): string {
   const cm = distanceMeters * 100;
@@ -18,9 +19,19 @@ export function formatDistanceToCm(distanceMeters: number): string {
 }
 
 /**
- * Formats a given number of meters to human-readable string (either m or cm depending on size).
+ * Formats a distance in meters using either metric (cm / m) or imperial (in / ft in).
  */
-export function formatDistanceAuto(distanceMeters: number): string {
+export function formatDistanceAuto(distanceMeters: number, unit: MeasureUnit = 'metric'): string {
+  if (unit === 'imperial') {
+    const totalInches = distanceMeters * 39.3700787;
+    if (totalInches < 12) {
+      return `${totalInches.toFixed(1)} in`;
+    }
+    const feet = Math.floor(totalInches / 12);
+    const inches = totalInches % 12;
+    return `${feet} ft ${inches.toFixed(1)} in`;
+  }
+
   if (distanceMeters >= 1) {
     return `${distanceMeters.toFixed(2)} m`;
   }

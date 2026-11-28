@@ -3,7 +3,7 @@ import { useParams, Link, useSearchParams, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Download, Check, RefreshCw, Share2, ChevronLeft, AlertTriangle, Layers, Clock, Sparkles,
-  SplitSquareHorizontal, Image as ImageIcon, ArrowLeftRight, Trash2
+  SplitSquareHorizontal, Image as ImageIcon, ArrowLeftRight, Trash2, Edit2, Copy
 } from 'lucide-react';
 import { Dialog } from '../components/primitives/Dialog';
 import React, { Suspense } from 'react';
@@ -18,12 +18,15 @@ import { MeasurementOverlay } from '../components/measurement/MeasurementOverlay
 import { Button } from '../components/primitives/Button';
 import { Badge } from '../components/primitives/Badge';
 import { Skeleton, SkeletonText } from '../components/primitives/Skeleton';
-import { 
-  useProjectTimeline, 
-  useGenerateDesign, 
+import {
+  useProjectTimeline,
+  useGenerateDesign,
   useSelectVariation,
   useDeleteGeneration,
   useDeleteRefinement,
+  useRenameGeneration,
+  useDuplicateProject,
+  useDeleteProject,
   useActiveProvider,
   useActiveTextProvider
 } from '../api/queries';
@@ -33,14 +36,14 @@ import { formatRelativeTime } from '../lib/utils';
 import type { AnalyzeResponse } from '../api/types';
 import { toast } from '../lib/toast';
 import { getFriendlyApiError } from '../utils/errors';
-import { formatStyleName } from '../utils/formatters';
+import { formatStyleName, getProjectDisplayTitle } from '../utils/formatters';
 
 type ViewMode = 'compare' | 'side-by-side' | 'generated';
 
 export function ResultsPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
-  
+
   const id = projectId ? parseInt(projectId, 10) : null;
   const versionParam = searchParams.get('v');
   const requestedVersionId = versionParam ? parseInt(versionParam, 10) : null;
@@ -54,7 +57,7 @@ export function ResultsPage() {
 
   const { data: activeProvider, isLoading: providerLoading } = useActiveProvider();
   const hasProvider = activeProvider?.is_available ?? false;
-  
+
   const { data: activeTextProvider } = useActiveTextProvider();
 
   // Fetch the entire project timeline
@@ -81,6 +84,13 @@ export function ResultsPage() {
   const selectVariation = useSelectVariation();
   const deleteGeneration = useDeleteGeneration();
   const deleteRefinement = useDeleteRefinement();
+  const renameGen = useRenameGeneration();
+  const duplicateProject = useDuplicateProject();
+  const deleteProject = useDeleteProject();
+
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [deleteProjectOpen, setDeleteProjectOpen] = useState(false);
+  const [renameTitle, setRenameTitle] = useState('');
 
   // Parse analysis JSON once for the active generation
   const analysisData = useMemo<AnalyzeResponse | null>(() => {
@@ -102,7 +112,7 @@ export function ResultsPage() {
         await deleteRefinement.mutateAsync(generationId);
       }
       toast.success('Version deleted.');
-      
+
       // If we just deleted the active version, navigate away so we don't land on a dead page.
       if (activeGeneration?.id === generationId) {
         const remainingTimeline = projectDetails.timeline.filter(g => g.id !== generationId);
@@ -139,7 +149,7 @@ export function ResultsPage() {
 
   const project = projectDetails.project;
   const timeline = projectDetails.timeline;
-  
+
   const isCompleted = activeGeneration.status === 'completed';
   const isFailed = activeGeneration.status === 'failed' || activeGeneration.status === 'failed_analysis';
   const isRefinement = isCompleted; // If completed, next action is a refinement of this image
@@ -149,11 +159,11 @@ export function ResultsPage() {
   const variation = activeGeneration.selected_variation_id
     ? (activeGeneration.variations.find(v => v.id === activeGeneration.selected_variation_id) ?? activeGeneration.variations[0])
     : activeGeneration.variations[0];
-  
+
   // The original image for the compare slider is ALWAYS the root project's image
   const originalSrc = resolveImageUrl(project.original_image_path);
   const generatedSrc = variation ? resolveImageUrl(variation.image_path) : '';
-  
+
   const alreadySaved = activeGeneration.selected_variation_id !== null && variation
     ? activeGeneration.selected_variation_id === variation.id
     : false;
@@ -214,24 +224,79 @@ export function ResultsPage() {
     }
   };
 
+  const projectTitle = getProjectDisplayTitle(project.room_type_detected, activeGeneration.analysis_json);
+
+  const handleRenameProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renameTitle.trim()) return;
+    try {
+      await renameGen.mutateAsync({ id: project.id, title: renameTitle.trim() });
+      setRenameOpen(false);
+      toast.success('Project renamed');
+    } catch (err) {
+      toast.error(getFriendlyApiError(err, 'Failed to rename project'));
+    }
+  };
+
+  const handleDuplicateProject = async () => {
+    try {
+      const copy = await duplicateProject.mutateAsync(project.id);
+      toast.success('Project duplicated');
+      navigate(`/results/${copy.id}`);
+    } catch (err) {
+      toast.error(getFriendlyApiError(err, 'Failed to duplicate project'));
+    }
+  };
+
+  const handleDeleteProject = async () => {
+    try {
+      await deleteProject.mutateAsync(project.id);
+      setDeleteProjectOpen(false);
+      toast.success('Project deleted');
+      navigate('/history');
+    } catch (err) {
+      toast.error(getFriendlyApiError(err, 'Failed to delete project'));
+    }
+  };
+
   return (
     <div className="mx-auto max-w-[1600px] px-6 py-10 page-enter">
       {/* Breadcrumb & Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <Link to="/history">
             <Button variant="ghost" size="sm" icon={<ChevronLeft className="h-4 w-4" />} className="px-2">
-              History
+              Library
             </Button>
           </Link>
           <span className="text-text-tertiary">/</span>
-          <span className="text-sm font-medium text-text-primary">
-            {project.room_type_detected ?? 'Project'}
+          <span className="text-sm font-medium text-text-primary truncate">
+            {projectTitle}
           </span>
         </div>
-        
+
         {/* Action row */}
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setRenameTitle(projectTitle);
+              setRenameOpen(true);
+            }}
+            icon={<Edit2 className="h-4 w-4" />}
+          >
+            Rename
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={handleDuplicateProject}
+            loading={duplicateProject.isPending}
+            icon={<Copy className="h-4 w-4" />}
+          >
+            Duplicate
+          </Button>
           {isCompleted && (
             <Button
               variant="secondary"
@@ -280,16 +345,26 @@ export function ResultsPage() {
               {alreadySaved ? 'Saved' : 'Save version'}
             </Button>
           )}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setDeleteProjectOpen(true)}
+            className="text-danger hover:bg-danger-subtle hover:text-danger"
+            aria-label="Delete project"
+            title="Delete project"
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
         </div>
       </div>
 
       {/* Failed state */}
       {showMeasurement && originalSrc && (
-        <MeasurementOverlay 
+        <MeasurementOverlay
           originalImageUrl={originalSrc}
           generatedImageUrl={isCompleted && variation ? generatedSrc : null}
-          imageId={activeGeneration.id} 
-          onClose={() => setShowMeasurement(false)} 
+          imageId={activeGeneration.id}
+          onClose={() => setShowMeasurement(false)}
         />
       )}
 
@@ -309,7 +384,7 @@ export function ResultsPage() {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-[65fr_35fr] gap-10 lg:gap-12 items-start">
-        
+
         {/* Left: Image workspace & Timeline */}
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -325,13 +400,23 @@ export function ResultsPage() {
                 )}
                 <Badge variant="outline">{formatStyleName(activeGeneration.style)}</Badge>
               </div>
-              <h1 className="text-2xl md:text-3xl font-semibold tracking-tight text-text-primary">
-                {
-                  (analysisData?.room_type && analysisData.room_type !== 'Unknown' ? analysisData.room_type : null) || 
-                  project.room_type_detected || 
-                  'Custom Design'
-                }
-              </h1>
+              <div className="flex items-center gap-2.5">
+                <h1 className="text-2xl md:text-3xl font-semibold tracking-tight text-text-primary">
+                  {projectTitle}
+                </h1>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRenameTitle(projectTitle);
+                    setRenameOpen(true);
+                  }}
+                  className="p-1.5 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-surface-alt transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  aria-label="Rename project"
+                  title="Rename project"
+                >
+                  <Edit2 className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             {/* View mode toggle */}
@@ -339,9 +424,8 @@ export function ResultsPage() {
               <div className="flex flex-wrap rounded-lg border border-border bg-surface p-1 shadow-xs w-fit" role="group" aria-label="View mode">
                 <button
                   onClick={() => setViewMode('compare')}
-                  className={`flex items-center gap-2 px-3 py-1.5 text-xs font-semibold transition-all duration-fast rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                    viewMode === 'compare' ? 'bg-surface-alt text-text-primary shadow-sm border border-border/50' : 'text-text-secondary hover:text-text-primary hover:bg-black/[0.02] border border-transparent'
-                  }`}
+                  className={`flex items-center gap-2 px-3 py-1.5 text-xs font-semibold transition-all duration-fast rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${viewMode === 'compare' ? 'bg-surface-alt text-text-primary shadow-sm border border-border/50' : 'text-text-secondary hover:text-text-primary hover:bg-black/[0.02] border border-transparent'
+                    }`}
                   aria-pressed={viewMode === 'compare'}
                 >
                   <SplitSquareHorizontal className="h-3.5 w-3.5" />
@@ -349,9 +433,8 @@ export function ResultsPage() {
                 </button>
                 <button
                   onClick={() => setViewMode('side-by-side')}
-                  className={`flex items-center gap-2 px-3 py-1.5 text-xs font-semibold transition-all duration-fast rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                    viewMode === 'side-by-side' ? 'bg-surface-alt text-text-primary shadow-sm border border-border/50' : 'text-text-secondary hover:text-text-primary hover:bg-black/[0.02] border border-transparent'
-                  }`}
+                  className={`flex items-center gap-2 px-3 py-1.5 text-xs font-semibold transition-all duration-fast rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${viewMode === 'side-by-side' ? 'bg-surface-alt text-text-primary shadow-sm border border-border/50' : 'text-text-secondary hover:text-text-primary hover:bg-black/[0.02] border border-transparent'
+                    }`}
                   aria-pressed={viewMode === 'side-by-side'}
                 >
                   <ArrowLeftRight className="h-3.5 w-3.5" />
@@ -359,9 +442,8 @@ export function ResultsPage() {
                 </button>
                 <button
                   onClick={() => setViewMode('generated')}
-                  className={`flex items-center gap-2 px-3 py-1.5 text-xs font-semibold transition-all duration-fast rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                    viewMode === 'generated' ? 'bg-surface-alt text-text-primary shadow-sm border border-border/50' : 'text-text-secondary hover:text-text-primary hover:bg-black/[0.02] border border-transparent'
-                  }`}
+                  className={`flex items-center gap-2 px-3 py-1.5 text-xs font-semibold transition-all duration-fast rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${viewMode === 'generated' ? 'bg-surface-alt text-text-primary shadow-sm border border-border/50' : 'text-text-secondary hover:text-text-primary hover:bg-black/[0.02] border border-transparent'
+                    }`}
                   aria-pressed={viewMode === 'generated'}
                 >
                   <ImageIcon className="h-3.5 w-3.5" />
@@ -390,30 +472,30 @@ export function ResultsPage() {
                 )}
                 {viewMode === 'side-by-side' && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="rounded-xl overflow-hidden relative">
-                      <span className="absolute top-3 left-3 bg-surface/90 backdrop-blur-md px-3 py-1.5 text-xs font-semibold tracking-wide uppercase rounded-full shadow-sm">Original</span>
-                      <img src={originalSrc} alt="Original room" className="w-full aspect-[4/3] object-cover" fetchPriority="high" decoding="async" />
+                    <div className="rounded-xl overflow-hidden relative bg-surface-alt/40 flex items-center justify-center">
+                      <span className="absolute top-3 left-3 z-10 bg-surface/90 backdrop-blur-md px-3 py-1.5 text-xs font-semibold tracking-wide uppercase rounded-full shadow-sm">Original</span>
+                      <img src={originalSrc} alt="Original room" className="w-full h-auto max-h-[75vh] object-contain" fetchPriority="high" decoding="async" />
                     </div>
-                    <div className="rounded-xl overflow-hidden relative">
-                      <span className="absolute top-3 right-3 bg-surface/90 backdrop-blur-md px-3 py-1.5 text-xs font-semibold tracking-wide uppercase rounded-full shadow-sm">Redesigned</span>
-                      <img src={generatedSrc} alt="Redesigned room" className="w-full aspect-[4/3] object-cover" loading="eager" fetchPriority="high" decoding="async" />
+                    <div className="rounded-xl overflow-hidden relative bg-surface-alt/40 flex items-center justify-center">
+                      <span className="absolute top-3 right-3 z-10 bg-surface/90 backdrop-blur-md px-3 py-1.5 text-xs font-semibold tracking-wide uppercase rounded-full shadow-sm">Redesigned</span>
+                      <img src={generatedSrc} alt="Redesigned room" className="w-full h-auto max-h-[75vh] object-contain" loading="eager" fetchPriority="high" decoding="async" />
                     </div>
                   </div>
                 )}
                 {viewMode === 'generated' && (
-                  <div className="rounded-xl overflow-hidden">
-                    <img src={generatedSrc} alt="Redesigned room" className="w-full aspect-[4/3] sm:aspect-[16/10] lg:aspect-[16/9] object-cover" loading="eager" fetchPriority="high" decoding="async" />
+                  <div className="rounded-xl overflow-hidden bg-surface-alt/40 flex items-center justify-center">
+                    <img src={generatedSrc} alt="Redesigned room" className="w-full h-auto max-h-[75vh] object-contain" loading="eager" fetchPriority="high" decoding="async" />
                   </div>
                 )}
               </>
             ) : (
-              <div className="rounded-xl overflow-hidden relative">
-                <span className="absolute top-3 left-3 bg-surface/90 backdrop-blur-md px-3 py-1.5 text-xs font-semibold tracking-wide uppercase rounded-full shadow-sm text-text-primary">Original</span>
-                <img src={originalSrc} alt="Original room" className="w-full aspect-[4/3] sm:aspect-[16/10] lg:aspect-[16/9] object-cover" fetchPriority="high" decoding="async" />
+              <div className="rounded-xl overflow-hidden relative bg-surface-alt/40 flex items-center justify-center">
+                <span className="absolute top-3 left-3 z-10 bg-surface/90 backdrop-blur-md px-3 py-1.5 text-xs font-semibold tracking-wide uppercase rounded-full shadow-sm text-text-primary">Original</span>
+                <img src={originalSrc} alt="Original room" className="w-full h-auto max-h-[75vh] object-contain" fetchPriority="high" decoding="async" />
               </div>
             )}
           </div>
-          
+
           {/* Timeline UI */}
           {timeline.length > 1 && (
             <div className="bg-surface rounded-2xl border border-border shadow-sm p-5">
@@ -421,7 +503,7 @@ export function ResultsPage() {
                 <Clock className="h-4 w-4 text-text-secondary" />
                 <h3 className="text-sm font-semibold text-text-primary">Version History</h3>
               </div>
-              
+
               <div className="flex overflow-x-auto gap-3 pb-2 snap-x hide-scrollbar">
                 {timeline.map((g, index) => {
                   const isActive = g.id === activeGeneration.id;
@@ -432,7 +514,7 @@ export function ResultsPage() {
                   const label = isRoot ? 'Original Base' : `Refinement ${timeline.length - index - (timeline.some(x => x.parent_generation_id === null) ? 1 : 0)}`;
 
                   return (
-                    <VersionThumbnail 
+                    <VersionThumbnail
                       key={g.id}
                       generation={g}
                       isActive={isActive}
@@ -455,14 +537,14 @@ export function ResultsPage() {
 
         {/* Right: Panel */}
         <div className="space-y-6 lg:border-l lg:border-border lg:pl-10">
-          
+
           {/* Design Editor Panel */}
           <div>
             <div className="flex items-center gap-2 mb-4">
               <Layers className="h-5 w-5 text-accent" />
               <h2 className="text-lg font-semibold text-text-primary">Edit Design</h2>
             </div>
-            
+
             {/* Context for what was generated */}
             {isRefinement && (
               <div className="mb-4 rounded-xl border border-accent/20 bg-accent-subtle p-4">
@@ -470,7 +552,7 @@ export function ResultsPage() {
                 <p className="text-sm text-text-primary leading-relaxed text-lg italic">&ldquo;{activeGeneration.redesign_prompt}&rdquo;</p>
               </div>
             )}
-            
+
             <Suspense fallback={<Skeleton className="h-40 w-full rounded-xl" />}>
               <DesignEditorPanel
                 generationId={activeGeneration.id}
@@ -489,10 +571,10 @@ export function ResultsPage() {
           {analysisData && activeGeneration.status !== 'failed_analysis' && (() => {
             const textProviderName = activeTextProvider?.provider_name?.toLowerCase() || '';
             const isGroq = textProviderName.includes('groq');
-            
+
             const confidence = analysisData.analysis_confidence ?? 1.0;
             const showWarning = confidence < 0.7;
-            
+
             const caps = {
               dimensions: !isGroq && confidence >= 0.7,
               budget: !isGroq && confidence >= 0.7,
@@ -527,7 +609,7 @@ export function ResultsPage() {
                       watchOut={analysisData.design_rationale.watch_out}
                     />
                   )}
-                  
+
                   {caps.dimensions ? (
                     <DimensionCard
                       width={analysisData.estimated_dimensions.width_ft}
@@ -536,41 +618,41 @@ export function ResultsPage() {
                       onMeasureClick={() => setShowMeasurement(true)}
                     />
                   ) : null}
-                  
+
                   {caps.budget ? (
-                    <BudgetCard 
-                      summary={analysisData.budget_summary} 
-                      items={[...(analysisData.movable_objects || []), ...(analysisData.built_in_objects || [])]} 
+                    <BudgetCard
+                      summary={analysisData.budget_summary}
+                      items={[...(analysisData.movable_objects || []), ...(analysisData.built_in_objects || [])]}
                       fallbackEstimate={(analysisData as any).estimated_budget_range}
                     />
                   ) : null}
-                  
+
                   {caps.palette && analysisData.color_palette?.length > 0 && !analysisData.color_palette.some(c => c.hex.toLowerCase() === '#808080') && (
                     <PaletteSwatches swatches={analysisData.color_palette} />
                   )}
-                  
+
                   {caps.furniture && (() => {
                     const allObjects = [...(analysisData.movable_objects || []), ...(analysisData.built_in_objects || [])];
                     return allObjects.length > 0 && (
                       <FurnitureList items={allObjects} />
                     );
                   })()}
-                  
+
                   {caps.lighting ? (
                     analysisData.lighting_suggestions && (
                       <TextBlock label="Lighting Strategy" content={analysisData.lighting_suggestions} />
                     )
                   ) : (
-                    <TextBlock 
-                      label="Lighting Strategy" 
-                      content="Limited analysis available. The redesign was generated using the visible room context." 
+                    <TextBlock
+                      label="Lighting Strategy"
+                      content="Limited analysis available. The redesign was generated using the visible room context."
                     />
                   )}
 
                   {analysisData.layout_notes && (
                     <TextBlock label="Spatial Layout" content={analysisData.layout_notes} />
                   )}
-                  
+
                   {!analysisData.design_rationale && analysisData.style_explanation && (
                     <blockquote className="border-l-2 border-accent pl-4 text-sm text-text-secondary italic leading-relaxed py-1">
                       {analysisData.style_explanation}
@@ -582,6 +664,59 @@ export function ResultsPage() {
           })()}
         </div>
       </div>
+
+      {/* Rename Project Dialog */}
+      <Dialog
+        open={renameOpen}
+        onClose={() => !renameGen.isPending && setRenameOpen(false)}
+        title="Rename Project"
+      >
+        <form onSubmit={handleRenameProject}>
+          <div className="mb-6">
+            <label htmlFor="project-rename-input" className="block text-sm font-medium text-text-secondary mb-2">
+              Project Name
+            </label>
+            <input
+              id="project-rename-input"
+              type="text"
+              value={renameTitle}
+              onChange={(e) => setRenameTitle(e.target.value)}
+              className="w-full h-10 rounded-lg border border-border bg-surface-alt px-3 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent"
+              placeholder="e.g. Modern Living Room"
+              autoFocus
+              required
+            />
+          </div>
+          <div className="flex flex-wrap justify-end gap-3">
+            <Button type="button" variant="ghost" onClick={() => setRenameOpen(false)} disabled={renameGen.isPending}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" disabled={renameGen.isPending || !renameTitle.trim()}>
+              {renameGen.isPending ? 'Saving...' : 'Save Changes'}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* Delete Project Dialog */}
+      <Dialog
+        open={deleteProjectOpen}
+        onClose={() => !deleteProject.isPending && setDeleteProjectOpen(false)}
+        title="Delete Project?"
+        description="This will permanently delete this project and all of its refinements. This action cannot be undone."
+      >
+        <p className="text-text-secondary text-sm mb-6">
+          Are you sure you want to delete <strong className="text-text-primary">{projectTitle}</strong>?
+        </p>
+        <div className="flex flex-wrap justify-end gap-3">
+          <Button variant="ghost" onClick={() => setDeleteProjectOpen(false)} disabled={deleteProject.isPending}>
+            Cancel
+          </Button>
+          <Button variant="destructive" onClick={handleDeleteProject} loading={deleteProject.isPending}>
+            Delete
+          </Button>
+        </div>
+      </Dialog>
     </div>
   );
 }
@@ -659,7 +794,7 @@ interface VersionThumbnailProps {
 
 function VersionThumbnail({ generation, isActive, isDeleteDisabled, isDeleting, thumbUrl, label, onSelect, onDelete, onMenuOpen }: VersionThumbnailProps) {
   const [showMenu, setShowMenu] = useState(false);
-  
+
   useEffect(() => {
     onMenuOpen(showMenu);
   }, [showMenu, onMenuOpen]);
@@ -675,9 +810,8 @@ function VersionThumbnail({ generation, isActive, isDeleteDisabled, isDeleting, 
     >
       <button
         onClick={() => onSelect(generation.id)}
-        className={`relative flex-shrink-0 w-32 rounded-xl overflow-hidden snap-start transition-all duration-200 border-2 text-left ${
-          isActive ? 'border-accent shadow-md scale-[1.02]' : 'border-transparent hover:border-border-strong opacity-80 hover:opacity-100'
-        }`}
+        className={`relative flex-shrink-0 w-32 rounded-xl overflow-hidden snap-start transition-all duration-200 border-2 text-left ${isActive ? 'border-accent shadow-md scale-[1.02]' : 'border-transparent hover:border-border-strong opacity-80 hover:opacity-100'
+          }`}
       >
         <div className="aspect-[4/3] w-full">
           <img src={thumbUrl} className="w-full h-full object-cover" alt="Version thumbnail" />
@@ -690,7 +824,7 @@ function VersionThumbnail({ generation, isActive, isDeleteDisabled, isDeleting, 
             {generation.status === 'pending' || generation.status === 'analyzed' ? 'Generating...' : formatRelativeTime(generation.created_at)}
           </div>
         </div>
-        
+
         {isActive && (
           <div className="absolute top-1 right-1 bg-accent rounded-full p-0.5">
             <Check className="h-2 w-2 text-white" strokeWidth={4} />
@@ -713,9 +847,9 @@ function VersionThumbnail({ generation, isActive, isDeleteDisabled, isDeleting, 
           <p className="text-sm text-text-secondary mb-6">This design version will be permanently deleted. This can't be undone.</p>
           <div className="flex justify-end gap-3">
             <Button variant="ghost" onClick={() => setShowMenu(false)} disabled={isDeleting}>Cancel</Button>
-            <Button variant="destructive" loading={isDeleting} onClick={async () => { 
-              await onDelete(generation.id); 
-              setShowMenu(false); 
+            <Button variant="destructive" loading={isDeleting} onClick={async () => {
+              await onDelete(generation.id);
+              setShowMenu(false);
             }}>Delete</Button>
           </div>
         </Dialog>

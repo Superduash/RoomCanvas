@@ -5,10 +5,20 @@ import { useTheme } from '../hooks/useTheme';
 import { api } from '../api/client';
 import { type User } from '../api/types';
 import { Toggle } from '../components/primitives/Toggle';
+import { Button } from '../components/primitives/Button';
+import { Badge } from '../components/primitives/Badge';
 import { SecuritySection } from '../components/settings/SecuritySection';
 import { ApiKeysSection } from '../components/settings/ApiKeysSection';
 import { toast } from '../lib/toast';
 import { getFriendlyApiError } from '../utils/errors';
+import {
+  getArAutoPromptEnabled,
+  setArAutoPromptEnabled,
+  queryCameraPermission,
+  requestCameraPermission,
+  type CameraPermissionState,
+} from '../lib/permissions';
+import { Camera } from 'lucide-react';
 import { cn } from '../lib/utils';
 
 export function SettingsPage() {
@@ -17,6 +27,34 @@ export function SettingsPage() {
   
   const { themePreference: theme, setTheme } = useTheme();
   const [notifications, setNotifications] = useState(true);
+  const [arAutoPrompt, setArAutoPrompt] = useState(() => getArAutoPromptEnabled());
+  const [cameraPerm, setCameraPerm] = useState<CameraPermissionState>('unknown');
+  const [requestingCam, setRequestingCam] = useState(false);
+
+  useEffect(() => {
+    queryCameraPermission().then(setCameraPerm);
+  }, []);
+
+  const handleToggleArAutoPrompt = (val: boolean) => {
+    setArAutoPrompt(val);
+    setArAutoPromptEnabled(val);
+    toast.success(val ? 'Camera permission will be requested automatically on AR open.' : 'Auto-request disabled.');
+  };
+
+  const handleRequestCamera = async () => {
+    setRequestingCam(true);
+    try {
+      const res = await requestCameraPermission();
+      setCameraPerm(res.state);
+      if (res.state === 'granted') {
+        toast.success('Camera permission granted.');
+      } else {
+        toast.error(res.error || 'Camera permission was not granted.');
+      }
+    } finally {
+      setRequestingCam(false);
+    }
+  };
 
   useEffect(() => {
     if (profile) {
@@ -138,6 +176,68 @@ export function SettingsPage() {
                  description="Receive updates on feature releases and generated designs."
                />
              </div>
+          </div>
+        </section>
+
+        {/* Section 3: Camera & AR Permissions */}
+        <section id="ar-permissions" className="flex flex-col md:flex-row gap-8 items-start border-b border-border pb-10 scroll-mt-24">
+          <div className="w-full md:w-1/3">
+            <h3 className="text-[15px] font-semibold text-text-primary mb-1">Camera &amp; AR Permissions</h3>
+            <p className="text-sm text-text-secondary">
+              Control camera access for Live AR Measurement or re-request permissions if blocked by mistake.
+            </p>
+          </div>
+          <div className="w-full md:w-2/3">
+            <div className="p-5 rounded-xl border border-border bg-surface space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-border">
+                <div>
+                  <div className="text-sm font-medium text-text-primary mb-1">Browser Camera Status</div>
+                  <p className="text-xs text-text-secondary">
+                    {cameraPerm === 'granted'
+                      ? 'Camera access is allowed for Live AR Measurement.'
+                      : cameraPerm === 'denied'
+                      ? 'Camera access is blocked. Tap Request Permission or unlock it in your browser site settings.'
+                      : 'Camera permission has not been granted yet.'}
+                  </p>
+                </div>
+                <Badge
+                  variant={cameraPerm === 'granted' ? 'success' : cameraPerm === 'denied' ? 'danger' : 'outline'}
+                  dot
+                >
+                  {cameraPerm === 'granted'
+                    ? 'Allowed'
+                    : cameraPerm === 'denied'
+                    ? 'Blocked'
+                    : cameraPerm === 'unsupported'
+                    ? 'Unavailable'
+                    : 'Not Set'}
+                </Badge>
+              </div>
+
+              <Toggle
+                checked={arAutoPrompt}
+                onChange={handleToggleArAutoPrompt}
+                label="Ask for camera permission when opening AR"
+                description="Automatically prompt for camera access when launching Live AR Measure."
+              />
+
+              <div className="pt-2 flex flex-wrap items-center gap-3">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={handleRequestCamera}
+                  loading={requestingCam}
+                  icon={<Camera className="h-4 w-4" />}
+                >
+                  Request Camera Permission
+                </Button>
+                {cameraPerm === 'denied' && (
+                  <span className="text-xs text-text-tertiary">
+                    If the prompt doesn&apos;t appear, tap the lock/site-settings icon in your browser&apos;s address bar and set Camera to Allow.
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
         </section>
 
