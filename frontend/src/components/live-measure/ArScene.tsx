@@ -11,6 +11,7 @@ import { Button } from '../primitives/Button';
 import { X, Undo2, Trash2, Ruler, Camera, Settings as SettingsIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { logger } from '../../lib/logger';
+import { cn } from '../../lib/utils';
 
 interface ArSceneProps {
   onSessionStart: () => void;
@@ -50,6 +51,8 @@ export function ArScene({
 
   const [pointA, setPointA] = useState<THREE.Vector3 | null>(null);
   const [measurements, setMeasurements] = useState<CompletedMeasurement[]>([]);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [isExtending, setIsExtending] = useState<boolean>(false);
   const [unit, setUnit] = useState<MeasureUnit>('metric');
   const [isSurfaceFound, setIsSurfaceFound] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -59,6 +62,15 @@ export function ArScene({
   const hitPositionRef = useRef<THREE.Vector3 | null>(null);
   const liveDistanceTextRef = useRef<HTMLSpanElement | null>(null);
   const nextIdRef = useRef(1);
+
+  // Compute snap points from existing endpoints for magnetic snapping
+  const snapPoints = useMemo(() => {
+    const pts: THREE.Vector3[] = [];
+    measurements.forEach((m) => {
+      pts.push(m.pointA, m.pointB);
+    });
+    return pts;
+  }, [measurements]);
 
   // Cleanup XR session on unmount or tab background
   useEffect(() => {
@@ -91,6 +103,27 @@ export function ArScene({
 
     const currentPos = hitPositionRef.current.clone();
 
+    if (isExtending && selectedId) {
+      // Adjusting / extending existing measurement without restarting
+      const target = measurements.find((m) => m.id === selectedId);
+      if (target) {
+        const dist = getDistanceInMeters(target.pointA, currentPos);
+        if (dist >= 0.005) {
+          setMeasurements((prev) =>
+            prev.map((m) =>
+              m.id === selectedId
+                ? { ...m, pointB: currentPos, distanceMeters: dist }
+                : m
+            )
+          );
+        }
+      }
+      setIsExtending(false);
+      setSelectedId(null);
+      setPointA(null);
+      return;
+    }
+
     if (!pointA) {
       setPointA(currentPos);
     } else {
@@ -105,18 +138,43 @@ export function ArScene({
       setMeasurements((prev) => [...prev, completed]);
       setPointA(null);
     }
-  }, [isSurfaceFound, pointA]);
+  }, [isSurfaceFound, pointA, isExtending, selectedId, measurements]);
+
+  const handleStartExtend = useCallback((id: number) => {
+    const target = measurements.find((m) => m.id === id);
+    if (!target) return;
+    setSelectedId(id);
+    setIsExtending(true);
+    setPointA(target.pointA);
+  }, [measurements]);
+
+  const handleDeleteSelected = useCallback((id: number) => {
+    setMeasurements((prev) => prev.filter((m) => m.id !== id));
+    if (selectedId === id) {
+      setSelectedId(null);
+      if (isExtending) {
+        setIsExtending(false);
+        setPointA(null);
+      }
+    }
+  }, [selectedId, isExtending]);
 
   const handleUndo = useCallback(() => {
-    if (pointA) {
+    if (isExtending) {
+      setIsExtending(false);
+      setSelectedId(null);
+      setPointA(null);
+    } else if (pointA) {
       setPointA(null);
     } else {
       setMeasurements((prev) => prev.slice(0, -1));
     }
-  }, [pointA]);
+  }, [pointA, isExtending]);
 
   const handleClearAll = useCallback(() => {
     setPointA(null);
+    setSelectedId(null);
+    setIsExtending(false);
     setMeasurements([]);
   }, []);
 
@@ -239,7 +297,13 @@ export function ArScene({
 
             {/* Apple Measure-style Top/Center Live Pill */}
             <div className="flex flex-col items-center pointer-events-none mt-2">
-              {pointA ? (
+              {isExtending ? (
+                <div className="rounded-full bg-accent text-white px-5 py-2 shadow-2xl border border-white/20 animate-pulse">
+                  <span ref={liveDistanceTextRef} className="text-base font-bold tracking-tight">
+                    Aim & tap + to extend line
+                  </span>
+                </div>
+              ) : pointA ? (
                 <div className="rounded-full bg-white text-slate-900 px-5 py-2 shadow-2xl border border-black/10">
                   <span ref={liveDistanceTextRef} className="text-lg font-bold tracking-tight tabular-nums">
                     Aim at end point
@@ -255,18 +319,49 @@ export function ArScene({
             </div>
 
             {/* Bottom: Saved measurements + Capture Button */}
-            <div className="flex flex-col items-center gap-3 mb-24 pointer-events-none">
+            <div className="flex flex-col items-center gap-2 mb-20 pointer-events-none">
               {measurements.length > 0 && (
-                <div className="flex flex-wrap justify-center gap-2 max-w-md pointer-events-auto">
-                  {measurements.slice(-4).map((m, idx) => (
-                    <div
-                      key={m.id}
-                      className="rounded-full bg-black/70 backdrop-blur-md border border-white/15 px-3.5 py-1.5 text-xs font-semibold text-white shadow-md tabular-nums"
-                    >
-                      #{measurements.length - Math.min(measurements.length, 4) + idx + 1}:{' '}
-                      {formatDistanceAuto(m.distanceMeters, unit)}
+                <div className="flex flex-col items-center gap-1.5 pointer-events-auto">
+                  <div className="flex flex-wrap justify-center gap-2 max-w-md">
+                    {measurements.slice(-4).map((m, idx) => {
+                      const isSel = m.id === selectedId;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setSelectedId(isSel ? null : m.id)}
+                          className={cn(
+                            'rounded-full px-3.5 py-1.5 text-xs font-semibold shadow-md tabular-nums transition-all flex items-center gap-1.5',
+                            isSel
+                              ? 'bg-accent text-white border border-accent shadow-accent/30 scale-105'
+                              : 'bg-black/70 backdrop-blur-md border border-white/15 text-white hover:bg-black/80'
+                          )}
+                        >
+                          <span>#{measurements.length - Math.min(measurements.length, 4) + idx + 1}: {formatDistanceAuto(m.distanceMeters, unit)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {selectedId && !isExtending && (
+                    <div className="flex items-center gap-2 mt-1 bg-black/80 backdrop-blur-md border border-white/20 rounded-full px-3 py-1 shadow-lg">
+                      <button
+                        type="button"
+                        onClick={() => handleStartExtend(selectedId)}
+                        className="text-[11px] font-semibold text-accent hover:underline flex items-center gap-1"
+                      >
+                        Adjust / Extend
+                      </button>
+                      <span className="text-white/30 text-xs">|</span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSelected(selectedId)}
+                        className="text-[11px] font-semibold text-danger hover:underline"
+                      >
+                        Delete
+                      </button>
                     </div>
-                  ))}
+                  )}
                 </div>
               )}
             </div>
@@ -349,6 +444,7 @@ export function ArScene({
               <Reticle
                 hitPositionRef={hitPositionRef}
                 onSurfaceChange={setIsSurfaceFound}
+                snapPoints={snapPoints}
               />
               {measurements.map((m) => (
                 <MeasurementLine
@@ -356,6 +452,7 @@ export function ArScene({
                   pointA={m.pointA}
                   pointB={m.pointB}
                   unit={unit}
+                  isSelected={m.id === selectedId}
                 />
               ))}
               {pointA && (
@@ -365,6 +462,7 @@ export function ArScene({
                   isLive
                   unit={unit}
                   liveDistanceTextRef={liveDistanceTextRef}
+                  isSelected={isExtending}
                 />
               )}
             </XR>

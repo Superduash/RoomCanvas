@@ -18,7 +18,8 @@ import {
   requestCameraPermission,
   type CameraPermissionState,
 } from '../lib/permissions';
-import { Camera } from 'lucide-react';
+import { Camera, Sparkles } from 'lucide-react';
+import { triggerTour } from '../components/tour/OnboardingTour';
 import { cn } from '../lib/utils';
 
 export function SettingsPage() {
@@ -260,6 +261,30 @@ export function SettingsPage() {
           </div>
           <div className="w-full md:w-2/3">
              <ApiKeysSection />
+          </div>
+        </section>
+
+        {/* Section 6: Product Tour & Guides */}
+        <section className="flex flex-col md:flex-row gap-8 items-start pb-6">
+          <div className="w-full md:w-1/3">
+            <h3 className="text-[15px] font-semibold text-text-primary mb-1">Interactive Guide</h3>
+            <p className="text-sm text-text-secondary">Walk through RoomCanvas features, room photography tips, and design controls.</p>
+          </div>
+          <div className="w-full md:w-2/3">
+            <div className="p-5 rounded-xl border border-border bg-surface flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <div className="text-sm font-medium text-text-primary mb-1">Onboarding Tour</div>
+                <p className="text-xs text-text-secondary">Review the step-by-step product walkthrough and photography tips.</p>
+              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => triggerTour()}
+                icon={<Sparkles className="h-4 w-4 text-accent" />}
+              >
+                Start Product Tour
+              </Button>
+            </div>
           </div>
         </section>
 

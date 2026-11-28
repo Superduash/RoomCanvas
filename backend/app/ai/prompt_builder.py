@@ -72,22 +72,21 @@ def pick_variation_descriptors(style_id: str) -> str:
     return f"Incorporate {chosen.get('accent_materials', '')} accents, {chosen.get('focal_points', '')} as the focal point, and {chosen.get('textile_moods', '')}."
 
 DESIGN_PRINCIPLES = """
-Apply professional interior design principles:
-- Balance & Symmetry: space fixtures symmetrically, mirror furniture where layout allows.
-- Harmony: keep palette coherent with the requested style.
+Apply professional architectural interior design principles:
+- Balance & Symmetry: space fixtures symmetrically, anchor seating groups with appropriate area rugs, and maintain clean circulation paths.
+- Harmony: keep palette, wood tones, and textile textures coherent with the requested style.
+- Spatial Scale: furniture dimensions must strictly respect room depth and doorway/window clearances.
 """
 
 QUALITY_SUFFIX = """
-Target architectural visualization quality comparable to professional real-estate renders.
+Target architectural visualization quality comparable to high-end architectural photography and professional real-estate renders.
 
 Prioritize:
-- architectural accuracy (never alter permanent walls, ceilings, windows, or doors)
-- accurate perspective and camera angle (do not shift the camera)
-- furniture proportion
-- material realism
-- lighting realism
-- premium interior styling
-- consistency with the requested design language
+- strict architectural accuracy (never warp or shift permanent walls, ceilings, baseboards, window mullions, or doors)
+- exact camera alignment (maintain identical perspective, elevation, vanishing points, and focal length)
+- lighting realism (anchor to original natural light vectors, window light spill, and soft ambient shadow bounce)
+- material & texture fidelity (render authentic textures: tactile bouclé, matte oiled wood grain, honed natural stone, brushed brass, and natural linen)
+- furniture proportion (ensure seating, tables, and fixtures scale accurately to real room dimensions)
 
 Architecture preservation must always have the highest priority over adding decorative elements.
 """ + DESIGN_PRINCIPLES

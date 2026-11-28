@@ -14,36 +14,36 @@ const STEPS = [
   {
     icon: <ImageIcon className="h-5 w-5" />,
     step: '1',
-    label: 'Upload',
-    desc: 'Snap a photo of any room. No perfect lighting required.',
+    label: 'Photograph Space',
+    desc: 'Shoot from a corner at eye level. Wide-angle phone photos with ambient daylight work best.',
   },
   {
     icon: <ScanLine className="h-5 w-5" />,
     step: '2',
-    label: 'Understand',
-    desc: "AI understands your room's layout, furniture and lighting.",
+    label: 'Spatial Mapping',
+    desc: 'Our spatial vision locks walls, windows, and ceiling boundaries while identifying movable clutter.',
   },
   {
     icon: <Sparkles className="h-5 w-5" />,
     step: '3',
-    label: 'Generate',
-    desc: 'Generate a realistic redesign tailored to your style.',
+    label: 'Architectural Redesign',
+    desc: 'Generate complete interior concepts with harmonized palettes, textiles, and proportional furniture.',
   }
 ];
 
 const FAQ = [
-  { q: 'What image formats can I upload?', a: 'JPEG, PNG, and WEBP are supported. Maximum file size is 5MB. Phone photos work perfectly.' },
-  { q: 'How long does generation take?', a: 'Analysis takes 5–15 seconds. Image generation runs 30–90 seconds via Flux AI. You can track progress in real time.' },
-  { q: 'Is my data stored securely?', a: 'Images and designs are stored securely. Nothing is sent to third-party services beyond our AI providers (Google & Replicate).' },
-  { q: 'Can I refine multiple times?', a: 'Yes — every refinement creates a new versioned generation you can compare side-by-side with the original.' },
-  { q: 'What styles are available?', a: 'Modern Minimalist, Scandinavian, Industrial, Bohemian, and Luxury Contemporary. More are added regularly.' },
+  { q: 'What image formats can I upload?', a: 'JPEG, PNG, and WEBP are supported up to 5MB. Standard phone camera photos from chest or eye height produce the best results.' },
+  { q: 'How long does generation take?', a: 'Spatial analysis completes in 5–15 seconds, and photorealistic rendering takes 30–60 seconds. You can track progress in real time.' },
+  { q: 'Does the AI modify my actual walls or windows?', a: 'No. Our strict architectural preservation locks room boundaries, windows, and doors, redesigning only movable furnishings, textures, and lighting.' },
+  { q: 'Can I refine specific pieces of furniture?', a: 'Yes. Use the Refinement panel to prompt natural language edits like "replace coffee table with oval walnut table" or "add warm recessed ceiling lights".' },
+  { q: 'What styles are available?', a: 'Modern Minimalist, Scandinavian, Industrial, Bohemian, Luxury Contemporary, Traditional Heritage, and more — each with real designer furniture palettes.' },
 ];
 
 const STATS = [
-  { value: '10+', label: 'Design Styles' },
-  { value: 'Private', label: 'Design History' },
+  { value: '10+', label: 'Curated Styles' },
+  { value: 'Zero', label: 'Architecture Shift' },
+  { value: '1:1', label: 'Compare Slider' },
   { value: 'Unlimited', label: 'Refinements' },
-  { value: 'AI', label: 'Room Understanding' },
 ];
 
 export function LandingPage() {
@@ -83,7 +83,7 @@ export function LandingPage() {
               initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay: 0.16 }}
               className="text-base sm:text-lg text-text-secondary max-w-[90%] sm:max-w-xl leading-relaxed text-pretty mt-4 sm:mt-6"
             >
-              Upload a photo of your room. AI preserves its layout while creating realistic interior redesigns.
+              Transform your space while preserving your permanent architecture. Walls, windows, and floors stay locked — furnishings, textiles, and lighting are completely reimagined.
             </motion.p>
 
             <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: 0.24 }}
@@ -100,7 +100,7 @@ export function LandingPage() {
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.4 }}
               className="flex flex-wrap items-center justify-center sm:justify-start gap-x-4 sm:gap-x-6 gap-y-2 mt-6 sm:mt-8 w-full"
             >
-              {['✓ Preserves Room Layout', '✓ Photorealistic Redesigns', '✓ Unlimited Refinements'].map(t => (
+              {['✓ True Architecture Preservation', '✓ Accurate Spatial Lighting', '✓ Versioned Timeline Refinement'].map(t => (
                 <span key={t} className="text-[11px] sm:text-[13px] font-medium text-text-tertiary flex items-center">
                   {t}
                 </span>

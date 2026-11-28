@@ -19,7 +19,7 @@ export function CompareSlider({
   beforeLabel = 'Original',
   afterLabel = 'Redesigned',
   fillParent = false,
-  objectFit = 'contain',
+  objectFit = 'cover',
   className,
 }: CompareSliderProps) {
   const containerRef = useRef<HTMLDivElement>(null);

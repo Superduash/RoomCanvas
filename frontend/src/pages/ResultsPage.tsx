@@ -466,19 +466,20 @@ export function ResultsPage() {
                         key={generatedSrc}
                         beforeSrc={originalSrc}
                         afterSrc={generatedSrc}
+                        objectFit="cover"
                       />
                     </Suspense>
                   </div>
                 )}
                 {viewMode === 'side-by-side' && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="rounded-xl overflow-hidden relative bg-surface-alt/40 flex items-center justify-center">
+                    <div className="rounded-xl overflow-hidden relative bg-surface-alt/40 flex items-center justify-center aspect-[4/3] sm:aspect-[16/10] w-full">
                       <span className="absolute top-3 left-3 z-10 bg-surface/90 backdrop-blur-md px-3 py-1.5 text-xs font-semibold tracking-wide uppercase rounded-full shadow-sm">Original</span>
-                      <img src={originalSrc} alt="Original room" className="w-full h-auto max-h-[75vh] object-contain" fetchPriority="high" decoding="async" />
+                      <img src={originalSrc} alt="Original room" className="w-full h-full object-cover object-center" fetchPriority="high" decoding="async" />
                     </div>
-                    <div className="rounded-xl overflow-hidden relative bg-surface-alt/40 flex items-center justify-center">
+                    <div className="rounded-xl overflow-hidden relative bg-surface-alt/40 flex items-center justify-center aspect-[4/3] sm:aspect-[16/10] w-full">
                       <span className="absolute top-3 right-3 z-10 bg-surface/90 backdrop-blur-md px-3 py-1.5 text-xs font-semibold tracking-wide uppercase rounded-full shadow-sm">Redesigned</span>
-                      <img src={generatedSrc} alt="Redesigned room" className="w-full h-auto max-h-[75vh] object-contain" loading="eager" fetchPriority="high" decoding="async" />
+                      <img src={generatedSrc} alt="Redesigned room" className="w-full h-full object-cover object-center" loading="eager" fetchPriority="high" decoding="async" />
                     </div>
                   </div>
                 )}

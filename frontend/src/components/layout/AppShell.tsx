@@ -10,6 +10,7 @@ import { ShortcutSheet } from '../command/ShortcutSheet';
 import { ScrollToTop } from '../../router/ScrollToTop';
 import { AuthModal } from '../auth/AuthModal';
 import { VerificationBanner } from '../auth/VerificationBanner';
+import { OnboardingTour } from '../tour/OnboardingTour';
 
 function useScrollProgress() {
   const [progress, setProgress] = useState(0);
@@ -92,6 +93,7 @@ export function AppShell() {
       <CommandPalette />
       <ShortcutSheet />
       <AuthModal />
+      <OnboardingTour />
     </div>
   );
 }

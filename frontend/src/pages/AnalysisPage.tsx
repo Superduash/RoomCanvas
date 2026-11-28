@@ -14,13 +14,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 
 const STEPS = [
-  'Analyzing room structure...',
-  'Mapping spatial dimensions...',
-  'Identifying furniture pieces...',
-  'Extracting color palette...',
-  'Synthesizing architectural features...',
-  'Initializing Flux context...',
-  'Generating photorealistic render...',
+  'Mapping structural boundaries & wall positions...',
+  'Calculating ambient daylight & interior lighting vectors...',
+  'Segmenting movable furniture & identifying floor plane...',
+  'Extracting architectural palette & material textures...',
+  'Harmonizing proportional furniture & spatial clearances...',
+  'Composing generative design pipeline...',
+  'Synthesizing photorealistic architectural render...',
 ];
 
 const STEP_DURATION_MS = 2500;
@@ -266,10 +266,10 @@ export function AnalysisPage() {
         </div>
         
         <h1 className="text-3xl md:text-4xl font-semibold tracking-tight text-text-primary mb-3">
-          Crafting your design
+          Composing your redesign
         </h1>
         <p className="text-base text-text-secondary max-w-md">
-          Please wait while our AI analyzes the architecture and generates a photorealistic render.
+          Analyzing spatial depth, room architecture, and lighting to generate your high-fidelity render.
         </p>
       </div>
 

@@ -6,14 +6,16 @@ import { useFrame } from '@react-three/fiber';
 interface ReticleProps {
   hitPositionRef: React.MutableRefObject<THREE.Vector3 | null>;
   onSurfaceChange: (found: boolean) => void;
+  snapPoints?: THREE.Vector3[];
 }
 
-export function Reticle({ hitPositionRef, onSurfaceChange }: ReticleProps) {
+export function Reticle({ hitPositionRef, onSurfaceChange, snapPoints }: ReticleProps) {
   const reticleRef = useRef<THREE.Group>(null);
   const ringMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const dotMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const foundRef = useRef(false);
   const hasInitializedPose = useRef(false);
+  const isSnappedRef = useRef(false);
 
   // Pre-allocated math objects (zero GC per frame)
   const matrixHelper = useMemo(() => new THREE.Matrix4(), []);
@@ -26,6 +28,19 @@ export function Reticle({ hitPositionRef, onSurfaceChange }: ReticleProps) {
       getWorldMatrix(matrixHelper, results[0]);
       targetPos.setFromMatrixPosition(matrixHelper);
       targetQuat.setFromRotationMatrix(matrixHelper);
+
+      // Smart Magnetic Snapping (within 6cm of any existing point)
+      let snapped = false;
+      if (snapPoints && snapPoints.length > 0) {
+        for (const pt of snapPoints) {
+          if (targetPos.distanceTo(pt) < 0.06) {
+            targetPos.copy(pt);
+            snapped = true;
+            break;
+          }
+        }
+      }
+      isSnappedRef.current = snapped;
 
       if (!hitPositionRef.current) {
         hitPositionRef.current = targetPos.clone();
@@ -40,6 +55,7 @@ export function Reticle({ hitPositionRef, onSurfaceChange }: ReticleProps) {
     } else {
       hitPositionRef.current = null;
       hasInitializedPose.current = false;
+      isSnappedRef.current = false;
       if (foundRef.current) {
         foundRef.current = false;
         onSurfaceChange(false);
@@ -59,14 +75,21 @@ export function Reticle({ hitPositionRef, onSurfaceChange }: ReticleProps) {
         hasInitializedPose.current = true;
       } else {
         // Smooth low-pass interpolation for Apple Measure-like glide
-        group.position.lerp(targetPos, 0.4);
+        group.position.lerp(targetPos, isSnappedRef.current ? 0.6 : 0.4);
         group.quaternion.slerp(targetQuat, 0.4);
       }
-      targetScale.set(1, 1, 1);
+      const scaleVal = isSnappedRef.current ? 1.25 : 1;
+      targetScale.set(scaleVal, scaleVal, scaleVal);
       group.scale.lerp(targetScale, 0.25);
 
-      if (ringMatRef.current) ringMatRef.current.opacity = 0.92;
-      if (dotMatRef.current) dotMatRef.current.opacity = 1;
+      if (ringMatRef.current) {
+        ringMatRef.current.opacity = 0.92;
+        ringMatRef.current.color.set(isSnappedRef.current ? '#ff7e47' : '#ffffff');
+      }
+      if (dotMatRef.current) {
+        dotMatRef.current.opacity = 1;
+        dotMatRef.current.color.set(isSnappedRef.current ? '#ff7e47' : '#ffffff');
+      }
     } else {
       group.visible = false;
       targetScale.set(0.75, 0.75, 0.75);

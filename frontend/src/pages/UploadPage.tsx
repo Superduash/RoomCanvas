@@ -100,7 +100,7 @@ export function UploadPage() {
           Design your room
         </h1>
         <p className="text-base sm:text-lg text-text-secondary leading-relaxed px-4 sm:px-0">
-          Upload a photo of your space and choose an aesthetic direction. Our AI will analyze the room and generate a complete redesign.
+          Upload a photo of your space and choose an aesthetic direction. Your permanent architecture stays locked while furnishings, textiles, and lighting are completely reimagined.
         </p>
       </div>
 

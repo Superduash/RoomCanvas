@@ -17,6 +17,7 @@ interface MeasurementLineProps {
   isLive?: boolean;
   unit?: MeasureUnit;
   liveDistanceTextRef?: React.RefObject<HTMLSpanElement | null>;
+  isSelected?: boolean;
 }
 
 export function MeasurementLine({
@@ -26,17 +27,34 @@ export function MeasurementLine({
   isLive,
   unit = 'metric',
   liveDistanceTextRef,
+  isSelected = false,
 }: MeasurementLineProps) {
   const lineRef = useRef<THREE.Mesh>(null);
 
+  // Responsive line and marker sizing: crisp and thin on mobile, clean and visible on desktop
+  const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
+  const lineRadius = isMobile ? 0.0022 : 0.0040;
+  const markerRadius = isMobile ? 0.0065 : 0.0095;
+
   // Reusable geometry and materials
-  const geometry = useMemo(() => new THREE.CylinderGeometry(0.0032, 0.0032, 1, 10), []);
+  const geometry = useMemo(() => new THREE.CylinderGeometry(lineRadius, lineRadius, 1, 10), [lineRadius]);
   const material = useMemo(
-    () => new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, depthTest: false }),
-    []
+    () => new THREE.MeshBasicMaterial({
+      color: isSelected ? '#ff7e47' : '#ffffff',
+      transparent: true,
+      opacity: 0.95,
+      depthTest: false
+    }),
+    [isSelected]
   );
-  const markerGeo = useMemo(() => new THREE.SphereGeometry(0.0085, 16, 16), []);
-  const markerMat = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ffffff', depthTest: false }), []);
+  const markerGeo = useMemo(() => new THREE.SphereGeometry(markerRadius, 16, 16), [markerRadius]);
+  const markerMat = useMemo(
+    () => new THREE.MeshBasicMaterial({
+      color: isSelected ? '#ff7e47' : '#ffffff',
+      depthTest: false
+    }),
+    [isSelected]
+  );
 
   // Pre-allocated math helpers
   const midpoint = useMemo(() => new THREE.Vector3(), []);
