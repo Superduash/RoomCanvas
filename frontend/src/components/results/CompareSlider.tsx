@@ -33,6 +33,8 @@ export function CompareSlider({
   const [percent, setPercent] = useState(50);
   const percentRef = useRef(50);
   const isDragging = useRef(false);
+  const didDrag = useRef(false);
+  const startX = useRef(0);
   const rafId = useRef<number | null>(null);
   const hasPlayedReveal = useRef(false);
 
@@ -91,7 +93,10 @@ export function CompareSlider({
   }, [updateDOM]);
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
     isDragging.current = true;
+    didDrag.current = false;
+    startX.current = e.clientX;
 
     // Stop any ongoing animation immediately when user interacts
     if (rafId.current !== null) {
@@ -112,12 +117,21 @@ export function CompareSlider({
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isDragging.current) return;
+    e.stopPropagation();
+    if (Math.abs(e.clientX - startX.current) > 4) {
+      didDrag.current = true;
+    }
     handlePointerMove(e.clientX);
   };
 
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
     isDragging.current = false;
-    e.currentTarget.releasePointerCapture(e.pointerId);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore if pointer capture wasn't active
+    }
 
     if (handleRef.current) {
       handleRef.current.style.transform = 'translate(-50%, -50%) scale(1)';
@@ -269,6 +283,13 @@ export function CompareSlider({
       onPointerMove={isRevealing ? undefined : onPointerMove}
       onPointerUp={isRevealing ? undefined : onPointerUp}
       onPointerCancel={isRevealing ? undefined : onPointerUp}
+      onDragStart={(e) => e.preventDefault()}
+      onClick={(e) => {
+        if (didDrag.current || fillParent) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
       onKeyDown={isRevealing ? undefined : onKeyDown}
       style={{
         touchAction: 'none',

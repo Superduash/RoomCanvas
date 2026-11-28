@@ -104,8 +104,8 @@ export function HistoryPage() {
 
         {/* Toolbar */}
         {!isLoading && !isError && data && data.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative">
+          <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+            <div className="relative w-full sm:w-56">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-tertiary pointer-events-none" />
               <input
                 type="search"

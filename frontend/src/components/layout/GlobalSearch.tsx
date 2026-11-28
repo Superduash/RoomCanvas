@@ -5,6 +5,7 @@ import { useDebounce } from '../../hooks/useDebounce';
 import { logger } from '../../lib/logger';
 import { useHistory, useStyles } from '../../api/queries';
 import { cn } from '../../lib/utils';
+import { formatStyleName, getProjectDisplayTitle } from '../../utils/formatters';
 import { motion, AnimatePresence } from 'framer-motion';
 
 const RECENT_SEARCHES_KEY = 'roomcanvas_recent_searches';
@@ -154,8 +155,9 @@ export function GlobalSearch({ isMobile = false, onNavigate }: GlobalSearchProps
       // 1. Projects
       if (historyData) {
         const matchedProjects = historyData.filter((p) => {
-          const titleMatch = p.room_type_detected?.toLowerCase().includes(normalizedQuery) || false;
-          const styleMatch = p.style.toLowerCase().includes(normalizedQuery);
+          const displayTitle = getProjectDisplayTitle(p.room_type_detected, p.latest_generation?.analysis_json);
+          const titleMatch = displayTitle.toLowerCase().includes(normalizedQuery);
+          const styleMatch = formatStyleName(p.style).toLowerCase().includes(normalizedQuery) || p.style.toLowerCase().includes(normalizedQuery);
           return titleMatch || styleMatch;
         }).slice(0, 5); // Limit project matches
 
@@ -163,7 +165,7 @@ export function GlobalSearch({ isMobile = false, onNavigate }: GlobalSearchProps
           const groupItems = matchedProjects.map((p) => ({
             type: 'project' as const,
             id: p.id,
-            title: p.room_type_detected || 'Untitled Project',
+            title: getProjectDisplayTitle(p.room_type_detected, p.latest_generation?.analysis_json),
             style: p.style,
             thumbnail: p.latest_generation?.variations?.[0]?.image_path || p.original_image_path,
             index: globalIndex++

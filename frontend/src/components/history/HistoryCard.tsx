@@ -1,6 +1,6 @@
 import { memo, useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Trash2, ImagePlus, MoreVertical, Edit2, Download, Eye, Copy } from 'lucide-react';
+import { Trash2, ImagePlus, MoreVertical, Edit2, Download, Eye, Copy, SplitSquareHorizontal } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { type Project } from '../../api/types';
 import { resolveImageUrl } from '../../api/client';
@@ -37,6 +37,7 @@ export const HistoryCard = memo(function HistoryCard({
   const [renameTitle, setRenameTitle] = useState(projectTitle);
   const [isHovering, setIsHovering] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
+  const [touchCompare, setTouchCompare] = useState(false);
   const [imgLoaded, setImgLoaded] = useState(false);
 
   const deleteProject = useDeleteProject();
@@ -246,14 +247,18 @@ export const HistoryCard = memo(function HistoryCard({
         onContextMenu={handleContextMenu}
       >
         {/* Thumbnail Hero */}
-        <Link
-          to={`/results/${p.id}`}
+        <div
           className={cn(
-            'block relative overflow-hidden bg-surface-alt',
+            'relative overflow-hidden bg-surface-alt',
             viewMode === 'grid' ? 'w-full aspect-[4/3]' : 'w-48 h-full shrink-0'
           )}
         >
-          <div className="w-full h-full relative">
+          <Link
+            to={`/results/${p.id}`}
+            draggable={false}
+            onDragStart={(e) => e.preventDefault()}
+            className="block w-full h-full relative select-none"
+          >
             {!imgLoaded && (
               <div className="absolute inset-0 bg-surface-alt animate-pulse" />
             )}
@@ -263,12 +268,14 @@ export const HistoryCard = memo(function HistoryCard({
                 src={thumbnail}
                 alt=""
                 aria-hidden="true"
+                draggable={false}
                 className="absolute inset-0 w-full h-full object-cover blur-xl opacity-35 scale-110 pointer-events-none"
               />
             )}
             <img
               src={thumbnail}
               alt={`${projectTitle} (${designType})`}
+              draggable={false}
               className={cn(
                 'relative z-10 w-full h-full object-contain transition-all duration-300 ease-out group-hover:scale-[1.02]',
                 imgLoaded ? 'opacity-100' : 'opacity-0'
@@ -282,40 +289,41 @@ export const HistoryCard = memo(function HistoryCard({
                   "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300' fill='%23f3f4f6'%3E%3Crect width='400' height='300'/%3E%3Ctext x='50%25' y='50%25' text-anchor='middle' font-family='sans-serif' font-size='16' fill='%239ca3af'%3EImage Unavailable%3C/text%3E%3C/svg%3E";
               }}
             />
-            {/* Quick Preview overlay */}
-            <AnimatePresence>
-              {showPreview && viewMode === 'grid' && (
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.2 }}
-                  className="absolute inset-0 z-20 bg-surface/95 backdrop-blur-md"
-                >
-                  <CompareSlider
-                    beforeSrc={originalSrc}
-                    afterSrc={thumbnail}
-                    fillParent
-                    objectFit="contain"
-                  />
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
+          </Link>
+
+          {/* Quick Preview overlay — rendered OUTSIDE <Link> so dragging never triggers browser link drag */}
+          <AnimatePresence>
+            {(showPreview || touchCompare) && viewMode === 'grid' && g.status === 'completed' && p.original_image_path && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.2 }}
+                className="absolute inset-0 z-20 bg-surface/95 backdrop-blur-md"
+              >
+                <CompareSlider
+                  beforeSrc={originalSrc}
+                  afterSrc={thumbnail}
+                  fillParent
+                  objectFit="contain"
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* Gradient Overlay for bottom design-type text */}
           <div className="absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/80 via-black/40 to-transparent pointer-events-none z-30" />
 
           {/* Status Badge only when pending/failed (never covers Original badge) */}
           {statusBadge() && (
-            <div className="absolute top-3 right-3 z-30">
+            <div className="absolute top-3 right-3 z-30 pointer-events-none">
               {statusBadge()}
             </div>
           )}
 
           {viewMode === 'grid' && (
-            <div className="absolute bottom-3 left-4 right-4 flex justify-between items-end z-30 pointer-events-none">
-              <div>
+            <div className="absolute bottom-3 left-4 right-3 flex justify-between items-end gap-2 z-30 pointer-events-none">
+              <div className="min-w-0">
                 <p className="text-sm font-semibold text-white leading-snug drop-shadow-md mb-0.5 line-clamp-1">
                   {designType}
                 </p>
@@ -323,9 +331,29 @@ export const HistoryCard = memo(function HistoryCard({
                   {formatRelativeTime(p.last_updated_at)}
                 </span>
               </div>
+              {g.status === 'completed' && p.original_image_path && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setTouchCompare((prev) => !prev);
+                  }}
+                  className={cn(
+                    'pointer-events-auto sm:hidden flex items-center justify-center h-8 w-8 rounded-full border backdrop-blur-md transition-colors',
+                    touchCompare
+                      ? 'bg-accent text-white border-accent'
+                      : 'bg-black/55 text-white border-white/20 hover:bg-black/75'
+                  )}
+                  aria-label="Toggle before and after comparison"
+                  aria-pressed={touchCompare}
+                >
+                  <SplitSquareHorizontal className="h-4 w-4" />
+                </button>
+              )}
             </div>
           )}
-        </Link>
+        </div>
 
         {/* Card Body - Project Name & Action Menu */}
         <div

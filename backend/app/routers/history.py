@@ -270,7 +270,20 @@ async def duplicate_generation(
     if not generation:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Generation {generation_id} not found.")
 
-    copy_name = f"Copy of {generation.room_type_detected}" if generation.room_type_detected else None
+    # Avoid copying an auto-generated room label like "Living Room" into "Copy of Living Room"
+    is_auto_label = False
+    if not generation.room_type_detected or generation.room_type_detected.strip() == "Room":
+        is_auto_label = True
+    elif generation.analysis_json:
+        try:
+            import json
+            parsed = json.loads(generation.analysis_json)
+            if parsed.get("room_type") and parsed["room_type"].strip() == generation.room_type_detected.strip():
+                is_auto_label = True
+        except Exception:
+            pass
+
+    copy_name = None if is_auto_label else f"Copy of {generation.room_type_detected.strip()}"
 
     try:
         new_gen = Generation(
