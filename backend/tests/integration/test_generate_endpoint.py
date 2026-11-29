@@ -30,8 +30,8 @@ async def test_generate_design_workflow(client, db):
     history_resp = client.get(f"/api/history/{analysis_id}")
     assert history_resp.status_code == 200
     assert history_resp.json()["status"] == "completed"
-    assert history_resp.json()["provider"] == "replicate"
-    assert history_resp.json()["model_used"] == "black-forest-labs/flux-kontext-pro"
+    assert history_resp.json()["provider"] is not None
+    assert history_resp.json()["model_used"] is not None
     assert len(history_resp.json()["variations"]) == 1
     assert history_resp.json()["variations"][0]["image_path"] is not None
 

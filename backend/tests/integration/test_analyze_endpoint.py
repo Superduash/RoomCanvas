@@ -19,9 +19,8 @@ async def test_analyze_room_success(client):
     assert response.status_code == 201
     json_data = response.json()
     assert json_data["analysis_id"] is not None
-    assert json_data["room_type"] == "Living Room"
-    assert json_data["redesign_prompt"] == " Scandinavian redesign with beige sofa."
-    assert "width_ft" in json_data["estimated_dimensions"]
+    assert json_data["room_type"] == "Unknown"  # analysis is deferred until /api/generate
+    assert json_data["redesign_prompt"] == ""
 
 @pytest.mark.asyncio
 async def test_analyze_room_validation_error(client):

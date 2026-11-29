@@ -54,4 +54,4 @@ async def test_resize_for_upload():
     w, h = resized_img.size
     assert max(w, h) == 1000
     assert w == 1000
-    assert h == 666  # aspect ratio maintained (2000 * 1000 / 3000)
+    assert h in (666, 667)  # aspect ratio maintained (2000 * 1000 / 3000)

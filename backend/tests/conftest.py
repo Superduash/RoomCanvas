@@ -20,7 +20,6 @@ session_module.engine = engine
 
 from app.main import app
 from app.database.session import Base, get_db
-from app.ai.providers.provider_registry import _analysis_provider, _generation_provider, init_providers
 from app.ai.providers.base_provider import AnalysisProvider, GenerationProvider
 
 @pytest_asyncio.fixture(scope="function")
@@ -94,14 +93,33 @@ class MockGenerationProvider(GenerationProvider):
 
 @pytest.fixture(autouse=True)
 def mock_ai_providers(monkeypatch):
-    import app.main
     import app.ai.providers.provider_registry as registry
     from app.services.storage_service import StorageService
-    
-    # Stub init_providers on app.main directly because it is imported at module level
-    monkeypatch.setattr(app.main, "init_providers", lambda: None)
-    
-    # Stub download_and_save to create a mock local image file instead of downloading
+
+    _mock_analysis = MockAnalysisProvider()
+    _mock_generation = MockGenerationProvider()
+
+    # Monkeypatch the async factory functions so services get our mocks
+    async def mock_get_text_provider(db, user_id=None):
+        return _mock_analysis
+
+    async def mock_get_image_provider(db, user_id=None):
+        return _mock_generation, False  # (provider, is_platform)
+
+    monkeypatch.setattr(registry, "get_text_provider", mock_get_text_provider)
+    monkeypatch.setattr(registry, "get_image_provider", mock_get_image_provider)
+
+    # Also patch into service modules that may have already imported the functions
+    import app.services.analysis_service as analysis_svc
+    import app.services.generation_service as gen_svc
+    import app.services.refinement_service as refine_svc
+    for svc in (analysis_svc, gen_svc, refine_svc):
+        if hasattr(svc, "get_text_provider"):
+            monkeypatch.setattr(svc, "get_text_provider", mock_get_text_provider)
+        if hasattr(svc, "get_image_provider"):
+            monkeypatch.setattr(svc, "get_image_provider", mock_get_image_provider)
+
+    # Stub storage helpers
     async def mock_download_and_save(url, save_dir="./storage/generated"):
         import os
         from PIL import Image
@@ -110,30 +128,46 @@ def mock_ai_providers(monkeypatch):
         img = Image.new('RGB', (10, 10), color='blue')
         img.save(path)
         return path
-        
+
     async def mock_save_upload(upload_file, prefix="uploads"):
         return f"{prefix}/mock_upload.jpg"
-        
+
     async def mock_download_image_as_pil(path):
         from PIL import Image
         return Image.new('RGB', (10, 10), color='green')
-        
+
+    async def mock_download_bytes(image_url):
+        import io
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new('RGB', (10, 10), color='blue').save(buf, format='JPEG')
+        return buf.getvalue()
+
+    async def mock_save_result_with_derivatives(raw_bytes, prefix="generated", target_width=None, target_height=None):
+        return {
+            "image_path": f"{prefix}/mock_gen.jpg",
+            "thumb_path": f"{prefix}/mock_gen_thumb.webp",
+            "medium_path": f"{prefix}/mock_gen_med.webp",
+            "width": target_width or 10,
+            "height": target_height or 10,
+        }
+
     monkeypatch.setattr(StorageService, "download_and_save", staticmethod(mock_download_and_save))
     monkeypatch.setattr(StorageService, "save_upload", staticmethod(mock_save_upload))
     monkeypatch.setattr(StorageService, "download_image_as_pil", staticmethod(mock_download_image_as_pil))
-
-    
-    registry._analysis_provider = MockAnalysisProvider()
-    registry._generation_provider = MockGenerationProvider()
+    monkeypatch.setattr(StorageService, "download_bytes", staticmethod(mock_download_bytes))
+    monkeypatch.setattr(StorageService, "save_result_with_derivatives", staticmethod(mock_save_result_with_derivatives))
     yield
-    registry._analysis_provider = None
-    registry._generation_provider = None
+
 
 @pytest.fixture(autouse=True)
-def clear_caches_between_tests():
-    from app.cache import _history_cache, _gen_cache
-    _history_cache.clear()
-    _gen_cache.clear()
+def clear_caches_between_tests(monkeypatch):
+    import app.cache as cache_pkg
+    import app.cache.redis_cache as redis_cache_mod
+    monkeypatch.setattr(cache_pkg, "redis", None)
+    monkeypatch.setattr(redis_cache_mod, "redis", None)
+    cache_pkg._history_cache.clear()
+    cache_pkg._gen_cache.clear()
     yield
-    _history_cache.clear()
-    _gen_cache.clear()
+    cache_pkg._history_cache.clear()
+    cache_pkg._gen_cache.clear()

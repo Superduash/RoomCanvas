@@ -37,7 +37,7 @@ async def _set_stage(session, generation: Generation, stage: str) -> None:
 
 
 async def _is_cancelled(session, generation_id: int) -> bool:
-    await session.expire_all()
+    session.expire_all()
     fresh = await session.get(Generation, generation_id)
     return bool(fresh and fresh.status == "cancelled")
 
@@ -301,7 +301,7 @@ class GenerationService:
 
             except Exception as e:
                 mapped = map_provider_error(e, "gemini", "", "image") if not isinstance(e, ProviderAppError) else e
-                logger.error(f"Generation id={generation_id} failed [{mapped.code}]: {mapped.detail}")
+                logger.error(f"Generation id={generation_id} failed [{mapped.code}]: {mapped.detail}", exc_info=not isinstance(e, ProviderAppError))
                 generation.status = "failed"
                 generation.error_code = mapped.code
                 generation.error_message = mapped.user_message

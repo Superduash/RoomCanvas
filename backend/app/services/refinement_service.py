@@ -145,7 +145,7 @@ class RefinementService:
                 except Exception as e:
                     raise map_provider_error(e, prov_name, getattr(provider, "model", ""), "image")
 
-                await session.expire_all()
+                session.expire_all()
                 fresh = await session.get(Generation, generation_id)
                 if fresh and fresh.status == "cancelled":
                     return
