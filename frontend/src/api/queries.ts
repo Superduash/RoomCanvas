@@ -144,9 +144,11 @@ export function useProjectTimeline(projectId: number | null) {
       // If no in-progress jobs, stop polling
       if (!hasInProgress) return false;
       
-      // Adaptive interval based on poll count
+      // Aggressive polling: 1s for first 10 polls, then 2s, then 4s
       const n = query.state.dataUpdateCount;
-      return n < 15 ? 1500 : n < 40 ? 3000 : 6000;
+      if (n < 10) return 1000;  // First 10s: instant error feedback
+      if (n < 30) return 2000;  // Next 40s
+      return 4000;  // After 50s
     },
     retry: (failureCount, error) => {
       // Don't retry on 400, 401, 403, 404, 422

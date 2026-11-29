@@ -9,21 +9,23 @@ export function usePollGeneration(id: number | null, onComplete?: (gen: Generati
     queryKey: ['generation', id],
     queryFn: () => api.get<GenerationOut>(`/history/${id}`),
     enabled: id !== null,
-    // Progressive backoff: start at 2s, max out at 10s
+    // Aggressive polling for instant error/completion feedback
     refetchInterval: (q) => {
       const data = q.state.data;
+      // Stop polling when terminal state reached
       if (data && (data.status === 'completed' || data.status === 'failed' || data.status === 'failed_analysis' || (data.status as string) === 'cancelled')) {
         return false;
       }
 
       const pollCount = q.state.dataUpdateCount;
-      // 1.5s for first ~20s (13 polls), then 3s up to ~60s, then 6s
-      if (pollCount < 13) return 1500;
-      if (pollCount < 26) return 3000;
-      return 6000;
+      // 1s for first 10 polls (instant error feedback), then 2s, then 4s
+      if (pollCount < 10) return 1000;  // First 10s: check every 1s
+      if (pollCount < 25) return 2000;  // Next 30s: check every 2s
+      return 4000;  // After 40s: check every 4s
     },
     // Don't kill the polling if the window loses focus
-    refetchOnWindowFocus: false, 
+    refetchOnWindowFocus: false,
+    refetchOnMount: 'always',
   });
 
   // Call onComplete exactly once when it reaches a terminal state successfully
