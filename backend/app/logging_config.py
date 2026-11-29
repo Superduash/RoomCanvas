@@ -4,10 +4,25 @@ Silences noisy third-party loggers, formats logs for readability,
 and implements rotation.
 """
 import logging
+import re
 import sys
 from pathlib import Path
 from loguru import logger
 from app.config import settings
+
+_SECRET_PATTERNS = [
+    (re.compile(r'AIza[0-9A-Za-z_-]{20,}'), '[REDACTED_GOOGLE_KEY]'),
+    (re.compile(r'r8_[0-9A-Za-z]{16,}'), '[REDACTED_REPLICATE_KEY]'),
+    (re.compile(r'(?i)(bearer\s+)[A-Za-z0-9._-]+'), r'\1[REDACTED]'),
+    (re.compile(r'(?i)(x-goog-api-key["\']?\s*[:=]\s*["\']?)[^\s"\',}]+'), r'\1[REDACTED]'),
+]
+
+def _redact_secrets(record) -> None:
+    msg = record.get("message", "")
+    if msg:
+        for pat, repl in _SECRET_PATTERNS:
+            msg = pat.sub(repl, msg)
+        record["message"] = msg
 
 class InterceptHandler(logging.Handler):
     """
@@ -31,6 +46,7 @@ class InterceptHandler(logging.Handler):
 def setup_logging() -> None:
     # 1. Remove all existing loguru handlers
     logger.remove()
+    logger.configure(patcher=_redact_secrets)
 
     log_level = "DEBUG" if settings.DEBUG else "INFO"
 

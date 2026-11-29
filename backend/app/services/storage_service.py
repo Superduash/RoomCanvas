@@ -9,14 +9,25 @@ from fastapi import UploadFile
 from supabase import create_client, Client
 from app.config import settings
 from app.repositories.generation_repository import GenerationRepository
+from app.utils.exceptions import InferenceServiceError
 
 logger = logging.getLogger(__name__)
 
-_supabase: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
+_supabase_client: Client | None = None
 _BUCKET = settings.SUPABASE_BUCKET
 
 def is_storage_configured() -> bool:
     return bool(settings.SUPABASE_URL and settings.SUPABASE_SERVICE_ROLE_KEY)
+
+def _get_supabase() -> Client:
+    """Lazy-initialize the Supabase client on first use."""
+    global _supabase_client
+    if _supabase_client is not None:
+        return _supabase_client
+    if not is_storage_configured():
+        raise InferenceServiceError("Storage is not configured", 503)
+    _supabase_client = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
+    return _supabase_client
 
 
 class StorageService:
@@ -31,49 +42,94 @@ class StorageService:
     @staticmethod
     def _upload_bytes(key: str, data: bytes, content_type: str) -> str:
         """Sync call — always run via asyncio.to_thread from async code, never awaited directly."""
-        _supabase.storage.from_(_BUCKET).upload(
+        _get_supabase().storage.from_(_BUCKET).upload(
             path=key,
             file=data,
-            file_options={"content-type": content_type, "upsert": "true"},
+            file_options={
+                "content-type": content_type,
+                "cache-control": "public, max-age=31536000, immutable",
+                "upsert": "true",
+            },
         )
         return key
 
     @staticmethod
     async def save_upload(upload_file: UploadFile, prefix: str = "uploads") -> str:
-        ext = StorageService._ext_for(upload_file.filename, upload_file.content_type)
-        key = f"{prefix}/{uuid.uuid4()}{ext}"
+        stem = f"{prefix}/{uuid.uuid4().hex}"
+        key = f"{stem}.jpg"
 
         try:
-            from app.utils.image_utils import resize_for_upload
-            from PIL import Image
+            from app.utils.image_utils import clean_upload_image, make_derivatives
 
             await upload_file.seek(0)
             img_bytes = await upload_file.read()
-            img = Image.open(io.BytesIO(img_bytes))
+            cleaned_bytes, _w, _h, _hash = clean_upload_image(img_bytes, max_dimension=1536)
+            thumb_bytes, med_bytes = make_derivatives(cleaned_bytes)
 
-            resized_bytes = resize_for_upload(img, max_dimension=1536)
-            content_type = f"image/{ext.lstrip('.')}" if ext != ".jpg" else "image/jpeg"
-
-            await asyncio.to_thread(StorageService._upload_bytes, key, resized_bytes, content_type)
-            logger.info(f"Uploaded resized image to Supabase Storage: {key}")
+            await asyncio.gather(
+                asyncio.to_thread(StorageService._upload_bytes, key, cleaned_bytes, "image/jpeg"),
+                asyncio.to_thread(StorageService._upload_bytes, f"{stem}_thumb.webp", thumb_bytes, "image/webp"),
+                asyncio.to_thread(StorageService._upload_bytes, f"{stem}_med.webp", med_bytes, "image/webp"),
+            )
+            logger.info(f"Uploaded cleaned image + derivatives to Supabase Storage: {key}")
         except Exception as e:
             logger.error(f"Error uploading file to Supabase: {e}")
             raise RuntimeError(f"Could not save upload file: {e}")
 
-        return key  # store this key in the DB exactly where a local path used to go
+        return key
+
+    @staticmethod
+    async def download_bytes(image_url: str) -> bytes:
+        """Fetch image bytes from an HTTP(S) URL or decode a data: URL."""
+        url_str = str(image_url)
+        if url_str.startswith("data:"):
+            import base64
+            _, encoded = url_str.split(",", 1)
+            return base64.b64decode(encoded)
+
+        async with httpx.AsyncClient(timeout=30) as client:
+            resp = await client.get(url_str)
+            resp.raise_for_status()
+            return resp.content
+
+    @staticmethod
+    async def save_result_with_derivatives(
+        raw_bytes: bytes,
+        prefix: str = "generated",
+        target_width: int | None = None,
+        target_height: int | None = None,
+    ) -> dict:
+        """Normalize result bytes, create WebP thumb/medium, and upload all 3."""
+        from app.utils.image_utils import normalize_result_image, make_derivatives
+
+        stem = f"{prefix}/{uuid.uuid4().hex}_gen"
+        full_key = f"{stem}.jpg"
+        thumb_key = f"{stem}_thumb.webp"
+        med_key = f"{stem}_med.webp"
+
+        full_bytes, width, height = normalize_result_image(raw_bytes, target_width, target_height)
+        thumb_bytes, med_bytes = make_derivatives(full_bytes)
+
+        await asyncio.gather(
+            asyncio.to_thread(StorageService._upload_bytes, full_key, full_bytes, "image/jpeg"),
+            asyncio.to_thread(StorageService._upload_bytes, thumb_key, thumb_bytes, "image/webp"),
+            asyncio.to_thread(StorageService._upload_bytes, med_key, med_bytes, "image/webp"),
+        )
+        logger.info(f"Uploaded normalized result + derivatives: {full_key} ({width}x{height})")
+        return {
+            "image_path": full_key,
+            "thumb_path": thumb_key,
+            "medium_path": med_key,
+            "width": width,
+            "height": height,
+        }
 
     @staticmethod
     async def download_and_save(image_url: str, prefix: str = "generated") -> str:
-        key = f"{prefix}/{uuid.uuid4().hex}_gen.png"
         try:
-            async with httpx.AsyncClient(timeout=30) as client:
-                resp = await client.get(str(image_url))
-                resp.raise_for_status()
-                content = resp.content
-
-            await asyncio.to_thread(StorageService._upload_bytes, key, content, "image/png")
-            logger.info(f"Downloaded and uploaded generated image to Supabase Storage: {key}")
-            return key
+            content = await StorageService.download_bytes(image_url)
+            saved = await StorageService.save_result_with_derivatives(content, prefix=prefix)
+            return saved["image_path"]
         except Exception as e:
             logger.error(f"Failed to download/upload image from {image_url}: {e}")
             raise RuntimeError(f"Could not save generated image: {e}")
@@ -102,14 +158,16 @@ class StorageService:
     def resolve_public_url(key: str | None) -> str:
         if not key:
             return ""
-        return _supabase.storage.from_(_BUCKET).get_public_url(key)
+        if key.startswith("http"):
+            return key
+        return _get_supabase().storage.from_(_BUCKET).get_public_url(key)
 
     @staticmethod
     def delete_file_if_exists(file_path: str):
         if not file_path:
             return
         try:
-            _supabase.storage.from_(_BUCKET).remove([file_path])
+            _get_supabase().storage.from_(_BUCKET).remove([file_path])
             logger.info(f"Deleted file from Supabase Storage: {file_path}")
         except Exception as e:
             logger.warning(f"Could not delete file {file_path} from Supabase: {e}")

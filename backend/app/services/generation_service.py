@@ -158,8 +158,9 @@ class GenerationService:
                 logger.info(
                     f"Generation id={generation.id} starting. "
                     f"Image: '{generation.original_image_path}' ({len(image_bytes)} bytes). "
-                    f"Prompt: '{final_prompt}'"
+                    f"Prompt length: {len(final_prompt)} chars."
                 )
+                logger.debug(f"Generation id={generation.id} prompt: '{final_prompt}'")
                 logger.info(f"Background task: calling {current_img_prov} for Generation id={generation.id}…")
                 
                 try:
@@ -179,13 +180,20 @@ class GenerationService:
                 t2 = time.perf_counter()
                 logger.info(f"Generation id={generation.id}: replicate call took {t2-t1:.1f}s")
 
-                # 4. Download result
-                generated_filepath = await StorageService.download_and_save(output_url)
+                # 4. Download, normalize & save result with derivatives
+                orig_w, orig_h = image.size
+                raw_result_bytes = await StorageService.download_bytes(output_url)
+                saved_files = await StorageService.save_result_with_derivatives(
+                    raw_result_bytes,
+                    prefix="generated",
+                    target_width=orig_w,
+                    target_height=orig_h,
+                )
                 t3 = time.perf_counter()
-                logger.info(f"Generation id={generation.id}: result download took {t3-t2:.1f}s")
+                logger.info(f"Generation id={generation.id}: result normalize+upload took {t3-t2:.1f}s")
 
                 # 5. Persist variation
-                await repo.add_variations(generation.id, [{"image_path": generated_filepath, "seed": seed_used}])
+                await repo.add_variations(generation.id, [{**saved_files, "seed": seed_used}])
 
                 # 6. Back-fill room_type_detected from analysis_json if not already set
                 if not generation.room_type_detected and generation.analysis_json:

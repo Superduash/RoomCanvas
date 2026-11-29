@@ -37,13 +37,13 @@ export function useUserStats(enabled = true) {
 }
 
 export function useHealth() {
-  const isGenerating = useUIStore(s => s.isGenerating);
   return useQuery({
     queryKey: ['health'],
     queryFn: () => api.get<HealthStatus>('/health'),
-    refetchInterval: isGenerating ? false : 30_000,
+    staleTime: 120_000,
+    refetchInterval: false,
     retry: false,
-    refetchOnWindowFocus: !isGenerating,
+    refetchOnWindowFocus: false,
   });
 }
 

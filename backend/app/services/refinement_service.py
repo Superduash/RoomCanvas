@@ -103,9 +103,16 @@ class RefinementService:
                     instruction=final_prompt,
                 )
 
-                generated_filepath = await StorageService.download_and_save(output_url)
+                orig_w, orig_h = image.size
+                raw_result_bytes = await StorageService.download_bytes(output_url)
+                saved_files = await StorageService.save_result_with_derivatives(
+                    raw_result_bytes,
+                    prefix="generated",
+                    target_width=orig_w,
+                    target_height=orig_h,
+                )
 
-                await repo.add_variations(generation.id, [{"image_path": generated_filepath, "seed": seed_used}])
+                await repo.add_variations(generation.id, [{**saved_files, "seed": seed_used}])
 
                 elapsed = round(time.perf_counter() - t0, 2)
                 generation.processing_time_sec = elapsed

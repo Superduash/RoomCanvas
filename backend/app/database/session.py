@@ -45,18 +45,23 @@ def _make_async_url(url: str) -> str:
     return url
 
 # Set up the engine
+_is_sqlite = "sqlite" in settings.DATABASE_URL
+_is_pooler = "pooler" in settings.DATABASE_URL or ":6543" in settings.DATABASE_URL
+_engine_kwargs: dict = {}
+if not _is_sqlite:
+    _engine_kwargs = {
+        "pool_size": 5,
+        "max_overflow": 10,
+        "pool_timeout": 30,
+    }
+    if _is_pooler:
+        _engine_kwargs["connect_args"] = {"statement_cache_size": 0}
+
 engine = create_async_engine(
     _make_async_url(settings.DATABASE_URL),
     echo=settings.DEBUG,
     pool_pre_ping=True,
-    # SQLite-specific: no pool size needed for local dev, but asyncpg for prod needs it
-    **({} if "sqlite" in settings.DATABASE_URL else {
-        "pool_size": 5,
-        "max_overflow": 10,
-        "pool_timeout": 30,
-        # For PostgreSQL with asyncpg, SSL is enabled by default for remote connections
-        # No need to explicitly set connect_args for SSL
-    }),
+    **_engine_kwargs,
 )
 
 AsyncSessionLocal = async_sessionmaker(engine, expire_on_commit=False)

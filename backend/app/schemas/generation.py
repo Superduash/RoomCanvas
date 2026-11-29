@@ -1,39 +1,64 @@
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+
+def _resolve_url(v: str | None) -> str | None:
+    if not v or v.startswith("http"):
+        return v
+    from app.services.storage_service import StorageService
+    return StorageService.resolve_public_url(v)
 
 class VariationOut(BaseModel):
     id: int
     generation_id: int
     image_path: str
-    seed: int
+    thumb_path: str | None = None
+    medium_path: str | None = None
+    thumb_url: str | None = None
+    medium_url: str | None = None
+    full_url: str | None = None
+    width: int | None = None
+    height: int | None = None
+    seed: int | None = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
 
     @field_validator("image_path")
     @classmethod
-    def resolve_url(cls, v: str) -> str:
-        if not v or v.startswith("http"):
-            return v
-        from app.services.storage_service import StorageService
-        return StorageService.resolve_public_url(v)
+    def resolve_image_path(cls, v: str) -> str:
+        return _resolve_url(v) or v
+
+    @model_validator(mode="after")
+    def populate_derivative_urls(self) -> "VariationOut":
+        if not self.full_url:
+            self.full_url = self.image_path
+        if not self.thumb_url and self.thumb_path:
+            self.thumb_url = _resolve_url(self.thumb_path)
+        if not self.medium_url and self.medium_path:
+            self.medium_url = _resolve_url(self.medium_path)
+        return self
 
 class GenerationOut(BaseModel):
     id: int
     original_image_path: str
+    original_width: int | None = None
+    original_height: int | None = None
     room_type_detected: str | None = None
     room_confidence: float | None = None
     style: str
-    redesign_prompt: str
+    redesign_prompt: str | None = None
     prompt_version: str | None = None
     analysis_json: str | None = None
     parent_generation_id: int | None = None
     provider: str | None = None
     provider_version: str | None = None
-    model_used: str
+    model_used: str | None = None
     model_version: str | None = None
     status: str
+    stage: str | None = None
     error: str | None = None
+    error_code: str | None = None
+    error_message: str | None = None
     processing_time_sec: float
     selected_variation_id: int | None = None
     created_at: datetime
@@ -44,10 +69,7 @@ class GenerationOut(BaseModel):
     @field_validator("original_image_path")
     @classmethod
     def resolve_url(cls, v: str) -> str:
-        if not v or v.startswith("http"):
-            return v
-        from app.services.storage_service import StorageService
-        return StorageService.resolve_public_url(v)
+        return _resolve_url(v) or v
 
 class AnalyzeResponse(BaseModel):
     analysis_id: int

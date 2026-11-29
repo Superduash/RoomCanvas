@@ -1,5 +1,9 @@
 import { logger } from '../lib/logger';
 import { firebaseAuth } from '../lib/firebase';
+import { toast } from '../lib/toast';
+
+let initialApiVersion: number | null = null;
+let warnedOutdatedVersion = false;
 
 export const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8000';
 export const API_PREFIX = `${API_BASE}/api`;
@@ -16,6 +20,20 @@ export class ApiError extends Error {
 async function handleResponse<T>(res: Response, method: string, path: string, startMs: number): Promise<T> {
   const elapsed = performance.now() - startMs;
   logger.api(method, `/api${path}`, res.status, elapsed);
+
+  // API-08 compatibility version check
+  const rawVer = res.headers.get('X-API-Version');
+  const parsedVer = rawVer ? parseInt(rawVer, 10) : null;
+  if (initialApiVersion === null && parsedVer !== null && !Number.isNaN(parsedVer)) {
+    initialApiVersion = parsedVer;
+  } else if (
+    initialApiVersion !== null &&
+    !warnedOutdatedVersion &&
+    (parsedVer === null || Number.isNaN(parsedVer) || parsedVer < initialApiVersion)
+  ) {
+    warnedOutdatedVersion = true;
+    toast.info('Please refresh, the app was updated.', { id: 'api-version-mismatch' });
+  }
 
   if (!res.ok) {
     let detail = `Request failed with status ${res.status}`;

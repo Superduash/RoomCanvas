@@ -44,34 +44,40 @@ async def lifespan(app: FastAPI):
     """
     # ── Startup ──────────────────────────────────────────────────────────────
 
+    # Protect against decompression bombs
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = 40_000_000
+
+    if not settings.FERNET_SECRET_KEY:
+        logger.warning("FERNET_SECRET_KEY is not set — BYOK encrypted key storage will fail.")
+
     if not settings.SUPABASE_SERVICE_ROLE_KEY:
-        logger.error(
-            "SUPABASE_SERVICE_ROLE_KEY is not set — all image uploads (rooms + avatars) will fail with 403. "
-            "Set it in Render env vars using the 'service_role' key from Supabase → Project Settings → API."
+        logger.warning(
+            "SUPABASE_SERVICE_ROLE_KEY is not set — image uploads will fail with 503 until configured."
         )
 
-    # Validate model defaults against registry
+    # Validate model defaults against registry without crashing startup
     from app.ai.models_registry import is_model_supported
-    if not is_model_supported("gemini", settings.GEMINI_TEXT_MODEL_DEFAULT, "text"):
-        raise ValueError(f"Configured GEMINI_TEXT_MODEL_DEFAULT ({settings.GEMINI_TEXT_MODEL_DEFAULT}) is not supported in registry")
-    if not is_model_supported("gemini", settings.GEMINI_IMAGE_MODEL_DEFAULT, "image"):
-        raise ValueError(f"Configured GEMINI_IMAGE_MODEL_DEFAULT ({settings.GEMINI_IMAGE_MODEL_DEFAULT}) is not supported in registry")
-    if not is_model_supported("groq", settings.GROQ_TEXT_MODEL_DEFAULT, "text"):
-        raise ValueError(f"Configured GROQ_TEXT_MODEL_DEFAULT ({settings.GROQ_TEXT_MODEL_DEFAULT}) is not supported in registry")
-    if not is_model_supported("replicate", settings.REPLICATE_IMAGE_MODEL_DEFAULT, "image"):
-        raise ValueError(f"Configured REPLICATE_IMAGE_MODEL_DEFAULT ({settings.REPLICATE_IMAGE_MODEL_DEFAULT}) is not supported in registry")
-
+    for prov, model_id, kind in [
+        ("gemini", settings.GEMINI_TEXT_MODEL_DEFAULT, "text"),
+        ("gemini", settings.GEMINI_IMAGE_MODEL_DEFAULT, "image"),
+        ("groq", settings.GROQ_TEXT_MODEL_DEFAULT, "text"),
+        ("replicate", settings.REPLICATE_IMAGE_MODEL_DEFAULT, "image"),
+    ]:
+        if not is_model_supported(prov, model_id, kind):
+            logger.warning(f"Configured default {prov} {kind} model '{model_id}' is not in registry — skipping.")
 
     try:
         init_firebase_admin()
     except Exception as exc:
         logger.warning(f"Unexpected error during Firebase Admin initialization: {exc}")
 
-    try:
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
-    except Exception as exc:
-        logger.error(f"Failed to initialise database schema: {exc}", exc_info=True)
+    if settings.DEBUG:
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+        except Exception as exc:
+            logger.error(f"Failed to initialise database schema: {exc}", exc_info=True)
 
 
 
@@ -192,6 +198,7 @@ async def access_log_middleware(request: Request, call_next):
 
     response.headers["X-Process-Time"] = f"{elapsed_ms:.1f}ms"
     response.headers["X-Request-ID"] = req_id
+    response.headers["X-API-Version"] = "2"
 
     if request.url.path.startswith("/api"):
         # Format: GET    /api/history      200   18ms
@@ -217,9 +224,11 @@ _origins = [o.strip().rstrip('/') for o in settings.ALLOWED_ORIGINS.split(",") i
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_origins,
-    allow_credentials=True,
+    allow_origin_regex=settings.ALLOWED_ORIGIN_REGEX or None,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-API-Version", "X-Request-ID"],
 )
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 

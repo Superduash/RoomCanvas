@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
 from app.config import settings
 from app.database.session import Base, _make_async_url
-from app.database.models import User, Generation, Variation
+from app.database.models import User, Generation, Variation, UserApiKeys, UsageDaily
 
 # Set the target metadata for autogenerate
 target_metadata = Base.metadata

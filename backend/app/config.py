@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     # ── API / Security ────────────────────────────────────────────────────────
     # Comma-separated list of allowed CORS origins, e.g. "http://localhost:3000,https://myapp.com"
     ALLOWED_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,https://roomcanvasai.vercel.app,https://roomcanvas.onrender.com"
+    ALLOWED_ORIGIN_REGEX: str = r"https://roomcanvas.*\.vercel\.app"
     MAX_UPLOAD_SIZE_MB: int = 10
 
     # API Keys

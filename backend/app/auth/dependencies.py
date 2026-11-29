@@ -1,4 +1,4 @@
-from fastapi import Header, HTTPException, Depends
+from fastapi import Header, HTTPException, Depends, Request
 from firebase_admin import auth as firebase_auth
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
@@ -70,6 +70,7 @@ async def _get_or_create_user(db: AsyncSession, firebase_uid: str, email: str, d
 
 
 async def get_current_user(
+    request: Request,
     authorization: str = Header(None),
     db: AsyncSession = Depends(get_db),
 ) -> User:
@@ -108,5 +109,6 @@ async def get_current_user(
 
     user, is_new = await _get_or_create_user(db, firebase_uid, email, decoded)
     user._is_new = is_new
+    request.state.user_id = user.id
 
     return user
