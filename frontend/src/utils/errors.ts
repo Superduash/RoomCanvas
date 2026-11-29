@@ -40,3 +40,80 @@ export function getFriendlyApiError(err: any, defaultMessage: string = 'An unexp
 
   return defaultMessage;
 }
+
+export type GenerationErrorCode =
+  | 'RATE_LIMIT'
+  | 'NO_CREDIT'
+  | 'KEY_INVALID'
+  | 'TIMEOUT'
+  | 'SAFETY_BLOCKED'
+  | 'BAD_IMAGE'
+  | 'PROVIDER_DOWN'
+  | 'APP_LIMIT'
+  | 'UNKNOWN';
+
+export interface GenerationErrorInfo {
+  code: GenerationErrorCode;
+  message: string;
+  fix?: { label: string; to: string };
+}
+
+export function getGenerationErrorInfo(
+  error: string | null | undefined,
+  errorCode?: string | null
+): GenerationErrorInfo {
+  let code = (errorCode?.toUpperCase() as GenerationErrorCode | undefined) || undefined;
+
+  if (!code || ![
+    'RATE_LIMIT', 'NO_CREDIT', 'KEY_INVALID', 'TIMEOUT',
+    'SAFETY_BLOCKED', 'BAD_IMAGE', 'PROVIDER_DOWN', 'APP_LIMIT', 'UNKNOWN'
+  ].includes(code)) {
+    const raw = (error || '').toLowerCase();
+    if (raw.includes('429') || raw.includes('rate') || raw.includes('quota') || raw.includes('resource_exhausted')) {
+      code = 'RATE_LIMIT';
+    } else if (raw.includes('402') || raw.includes('insufficient credit') || raw.includes('billing')) {
+      code = 'NO_CREDIT';
+    } else if (raw.includes('401') || raw.includes('403') || raw.includes('invalid api key') || raw.includes('api key not valid') || raw.includes('permission')) {
+      code = 'KEY_INVALID';
+    } else if (raw.includes('timeout') || raw.includes('timed out') || raw.includes('deadline')) {
+      code = 'TIMEOUT';
+    } else if (raw.includes('safety') || raw.includes('blocked') || raw.includes('nsfw')) {
+      code = 'SAFETY_BLOCKED';
+    } else if (raw.includes('cannot identify image') || raw.includes('unsupported image') || raw.includes('decode')) {
+      code = 'BAD_IMAGE';
+    } else if (raw.includes('500') || raw.includes('502') || raw.includes('503') || raw.includes('unavailable')) {
+      code = 'PROVIDER_DOWN';
+    } else {
+      code = 'UNKNOWN';
+    }
+  }
+
+  switch (code) {
+    case 'RATE_LIMIT':
+      return { code, message: "The AI service is busy, or you've used its free limit. Wait a minute and try again." };
+    case 'NO_CREDIT':
+      return {
+        code,
+        message: 'Your Replicate account has no credit left. Add credit there, or switch to Gemini in Settings.',
+        fix: { label: 'Open Settings', to: '/settings#api-keys' },
+      };
+    case 'KEY_INVALID':
+      return {
+        code,
+        message: 'Your API key was rejected. Check it in Settings.',
+        fix: { label: 'Open Settings', to: '/settings#api-keys' },
+      };
+    case 'TIMEOUT':
+      return { code, message: 'That took too long. Try again. A smaller photo can help.' };
+    case 'SAFETY_BLOCKED':
+      return { code, message: "The AI wouldn't use this photo. Try a different one." };
+    case 'BAD_IMAGE':
+      return { code, message: "We couldn't read this photo. Try a JPG or PNG." };
+    case 'PROVIDER_DOWN':
+      return { code, message: "The AI service isn't answering right now. Try again in a few minutes." };
+    case 'APP_LIMIT':
+      return { code, message: "You've reached the hourly limit in RoomCanvas. Try again in a few minutes." };
+    default:
+      return { code: 'UNKNOWN', message: 'Something went wrong on our side. Try again.' };
+  }
+}

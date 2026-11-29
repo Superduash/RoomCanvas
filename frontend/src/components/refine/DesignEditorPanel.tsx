@@ -15,10 +15,10 @@ import { useActiveProvider, useActiveTextProvider } from '../../api/queries';
 import { ProviderWarning } from '../common/ProviderWarning';
 
 const SUGGESTION_CHIPS = [
-  'Change the wall color to sage green',
-  'Remove the black laptop on the table',
-  'Add more indoor plants',
+  'Change the wall colour to sage green',
+  'Add indoor plants',
   'Make the lighting warmer',
+  'Use a lighter rug',
 ];
 
 const FURNITURE_OPTIONS = ["Sofa", "Bookshelf", "Dining table", "TV unit", "Plants", "Rug", "Accent chair"];

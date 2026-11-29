@@ -11,6 +11,7 @@ import { Dialog } from '../primitives/Dialog';
 import { Skeleton } from '../primitives/Skeleton';
 import { formatRelativeTime, cn } from '../../lib/utils';
 import { formatStyleName } from '../../utils/formatters';
+import { ResponsiveImage } from '../common/ResponsiveImage';
 import { toast } from '../../lib/toast';
 import { getFriendlyApiError } from '../../utils/errors';
 import { CompareSlider } from '../results/CompareSlider';
@@ -272,22 +273,17 @@ export const HistoryCard = memo(function HistoryCard({
                 className="absolute inset-0 w-full h-full object-cover blur-xl opacity-35 scale-110 pointer-events-none"
               />
             )}
-            <img
+            <ResponsiveImage
               src={thumbnail}
+              thumb={g.variations[0]?.thumb_url ?? g.thumb_url}
+              medium={g.variations[0]?.medium_url ?? g.medium_url}
+              width={g.variations[0]?.width ?? g.width}
+              height={g.variations[0]?.height ?? g.height}
               alt={`${projectTitle} (${designType})`}
+              sizes="(min-width: 1024px) 33vw, 50vw"
               draggable={false}
-              className={cn(
-                'relative z-10 w-full h-full object-contain transition-all duration-300 ease-out group-hover:scale-[1.02]',
-                imgLoaded ? 'opacity-100' : 'opacity-0'
-              )}
-              loading="lazy"
-              decoding="async"
-              onLoad={() => setImgLoaded(true)}
-              onError={(e) => {
-                setImgLoaded(true);
-                e.currentTarget.src =
-                  "data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300' fill='%23f3f4f6'%3E%3Crect width='400' height='300'/%3E%3Ctext x='50%25' y='50%25' text-anchor='middle' font-family='sans-serif' font-size='16' fill='%239ca3af'%3EImage Unavailable%3C/text%3E%3C/svg%3E";
-              }}
+              className="relative z-10 w-full h-full object-contain transition-all duration-300 ease-out group-hover:scale-[1.02]"
+              onLoadComplete={() => setImgLoaded(true)}
             />
           </Link>
 

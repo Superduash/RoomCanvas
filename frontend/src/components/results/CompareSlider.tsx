@@ -16,10 +16,10 @@ interface CompareSliderProps {
 export function CompareSlider({
   beforeSrc,
   afterSrc,
-  beforeLabel = 'Original',
-  afterLabel = 'Redesigned',
+  beforeLabel = 'Before',
+  afterLabel = 'After',
   fillParent = false,
-  objectFit = 'cover',
+  objectFit = 'contain',
   className,
 }: CompareSliderProps) {
   const containerRef = useRef<HTMLDivElement>(null);

@@ -37,6 +37,20 @@ export function SignUpPage() {
     });
   }, [awaitingSync, isSyncing, profile, from, navigate]);
 
+  // Reset Google spinner if user closes popup or returns via focus/pageshow, or after 10s
+  useEffect(() => {
+    if (!googleLoading) return;
+    const reset = () => setGoogleLoading(false);
+    const timer = window.setTimeout(reset, 10_000);
+    window.addEventListener('focus', reset);
+    window.addEventListener('pageshow', reset);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', reset);
+      window.removeEventListener('pageshow', reset);
+    };
+  }, [googleLoading]);
+
   const validate = () => {
     const e: Record<string, string> = {};
     if (!name.trim()) e.name = 'Please enter your name.';
@@ -71,16 +85,16 @@ export function SignUpPage() {
     setGoogleLoading(true);
     try {
       const result = await signInWithGoogle(true);
-      // If result is null, we're in redirect flow - page will navigate away
       if (result) {
         toast.success('Welcome to RoomCanvas!');
         setAwaitingSync(true);
+      } else {
+        setGoogleLoading(false);
       }
     } catch (err: any) {
       toast.error(getFriendlyApiError(err));
       setGoogleLoading(false);
     }
-    // Don't setGoogleLoading(false) if redirect happened - page is navigating away
   };
 
   return (

@@ -21,7 +21,6 @@ import { Skeleton, SkeletonText } from '../components/primitives/Skeleton';
 import {
   useProjectTimeline,
   useGenerateDesign,
-  useSelectVariation,
   useDeleteGeneration,
   useDeleteRefinement,
   useRenameGeneration,
@@ -35,7 +34,8 @@ import { resolveImageUrl } from '../api/client';
 import { formatRelativeTime } from '../lib/utils';
 import type { AnalyzeResponse } from '../api/types';
 import { toast } from '../lib/toast';
-import { getFriendlyApiError } from '../utils/errors';
+import { getFriendlyApiError, getGenerationErrorInfo } from '../utils/errors';
+import { CopyDetailsButton } from '../components/common/CopyDetailsButton';
 import { formatStyleName, getProjectDisplayTitle } from '../utils/formatters';
 
 type ViewMode = 'compare' | 'side-by-side' | 'generated';
@@ -81,7 +81,6 @@ export function ResultsPage() {
 
   const navigate = useNavigate();
   const generateDesign = useGenerateDesign();
-  const selectVariation = useSelectVariation();
   const deleteGeneration = useDeleteGeneration();
   const deleteRefinement = useDeleteRefinement();
   const renameGen = useRenameGeneration();
@@ -152,8 +151,8 @@ export function ResultsPage() {
 
   const isCompleted = activeGeneration.status === 'completed';
   const isFailed = activeGeneration.status === 'failed' || activeGeneration.status === 'failed_analysis';
-  const isRefinement = isCompleted; // If completed, next action is a refinement of this image
   const isRootGeneration = activeGeneration.parent_generation_id === null;
+  const isRefinement = !isRootGeneration;
 
   // Use selected variation if set, otherwise fall back to first
   const variation = activeGeneration.selected_variation_id
@@ -163,10 +162,6 @@ export function ResultsPage() {
   // The original image for the compare slider is ALWAYS the root project's image
   const originalSrc = resolveImageUrl(project.original_image_path);
   const generatedSrc = variation ? resolveImageUrl(variation.image_path) : '';
-
-  const alreadySaved = activeGeneration.selected_variation_id !== null && variation
-    ? activeGeneration.selected_variation_id === variation.id
-    : false;
 
   const handleDownload = async () => {
     const url = generatedSrc || originalSrc;
@@ -188,16 +183,20 @@ export function ResultsPage() {
     }
   };
 
+  const canShareFile = typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof navigator.canShare === 'function';
+
   const handleShare = async () => {
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: 'My RoomCanvas Design', url: window.location.href });
-      } catch {
-        // User cancelled or share not available
+    const url = generatedSrc || originalSrc;
+    if (!url || !canShareFile) return;
+    try {
+      const res = await fetch(url);
+      const blob = await res.blob();
+      const file = new File([blob], `roomcanvas-${activeGeneration.id}.jpg`, { type: blob.type || 'image/jpeg' });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({ title: 'RoomCanvas Design', files: [file] });
       }
-    } else {
-      await navigator.clipboard.writeText(window.location.href);
-      toast.success('Link copied to clipboard');
+    } catch {
+      // User cancelled
     }
   };
 
@@ -212,17 +211,6 @@ export function ResultsPage() {
   };
 
 
-
-  const handleSave = async () => {
-    if (!variation) return;
-    try {
-      await selectVariation.mutateAsync({ generationId: activeGeneration.id, variationId: variation.id });
-      toast.success('Design saved!');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unknown error';
-      toast.error(getFriendlyApiError(err, `Failed to save design: ${msg}`));
-    }
-  };
 
   const projectTitle = getProjectDisplayTitle(project.room_type_detected, activeGeneration.analysis_json);
 
@@ -314,13 +302,15 @@ export function ResultsPage() {
               Download
             </Button>
           )}
-          <Button variant="secondary" size="sm" onClick={handleShare} icon={<Share2 className="h-4 w-4" />}>
-            Share
-          </Button>
+          {isCompleted && canShareFile && (
+            <Button variant="secondary" size="sm" onClick={handleShare} icon={<Share2 className="h-4 w-4" />}>
+              Share
+            </Button>
+          )}
           <Button variant="secondary" size="sm" onClick={() => setShowMeasurement(true)} icon={<Layers className="h-4 w-4" />}>
             Measure Room
           </Button>
-          {!isRefinement && isCompleted && (
+          {isCompleted && (
             <Button
               variant="secondary"
               size="sm"
@@ -330,19 +320,7 @@ export function ResultsPage() {
               title={!hasProvider && !providerLoading ? "No generation provider available" : undefined}
               icon={<RefreshCw className="h-4 w-4" />}
             >
-              Regenerate
-            </Button>
-          )}
-          {isCompleted && variation && (
-            <Button
-              variant={alreadySaved ? 'secondary' : 'primary'}
-              size="sm"
-              onClick={handleSave}
-              disabled={alreadySaved}
-              loading={selectVariation.isPending}
-              icon={alreadySaved ? <Check className="h-4 w-4" /> : undefined}
-            >
-              {alreadySaved ? 'Saved' : 'Save version'}
+              Try another take
             </Button>
           )}
           <Button
@@ -368,20 +346,29 @@ export function ResultsPage() {
         />
       )}
 
-      {isFailed && (
-        <div className="rounded-xl border border-danger bg-danger-subtle p-6 mb-8 flex items-start gap-3 shadow-sm">
-          <AlertTriangle className="h-5 w-5 text-danger flex-shrink-0 mt-0.5" />
-          <div>
-            <h2 className="text-base font-semibold text-danger mb-1">Generation failed</h2>
-            <p className="text-sm text-danger/80">{activeGeneration.error ?? 'An unexpected error occurred.'}</p>
-            <div className="flex gap-2 mt-4">
-              <Button size="sm" variant="destructive" onClick={handleGenerateAgain} icon={<RefreshCw className="h-4 w-4" />}>
-                Try Again
-              </Button>
+      {isFailed && (() => {
+        const errInfo = getGenerationErrorInfo(activeGeneration.error, activeGeneration.error_code);
+        return (
+          <div className="rounded-xl border border-danger bg-danger-subtle p-6 mb-8 flex items-start gap-3 shadow-sm">
+            <AlertTriangle className="h-5 w-5 text-danger flex-shrink-0 mt-0.5" />
+            <div>
+              <h2 className="text-base font-semibold text-danger mb-1">Design failed</h2>
+              <p className="text-sm text-danger/85">{errInfo.message}</p>
+              <div className="flex flex-wrap items-center gap-2 mt-4">
+                {errInfo.fix && (
+                  <Link to={errInfo.fix.to}>
+                    <Button size="sm" variant="primary">{errInfo.fix.label}</Button>
+                  </Link>
+                )}
+                <Button size="sm" variant="destructive" onClick={handleGenerateAgain} icon={<RefreshCw className="h-4 w-4" />}>
+                  Try again
+                </Button>
+                <CopyDetailsButton rawError={activeGeneration.error} generationId={activeGeneration.id} code={errInfo.code} />
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       <div className="grid grid-cols-1 lg:grid-cols-[65fr_35fr] gap-10 lg:gap-12 items-start">
 
@@ -466,7 +453,9 @@ export function ResultsPage() {
                         key={generatedSrc}
                         beforeSrc={originalSrc}
                         afterSrc={generatedSrc}
-                        objectFit="cover"
+                        beforeLabel="Before"
+                        afterLabel="After"
+                        objectFit="contain"
                       />
                     </Suspense>
                   </div>
@@ -474,12 +463,12 @@ export function ResultsPage() {
                 {viewMode === 'side-by-side' && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="rounded-xl overflow-hidden relative bg-surface-alt/40 flex items-center justify-center aspect-[4/3] sm:aspect-[16/10] w-full">
-                      <span className="absolute top-3 left-3 z-10 bg-surface/90 backdrop-blur-md px-3 py-1.5 text-xs font-semibold tracking-wide uppercase rounded-full shadow-sm">Original</span>
-                      <img src={originalSrc} alt="Original room" className="w-full h-full object-cover object-center" fetchPriority="high" decoding="async" />
+                      <span className="absolute top-3 left-3 z-10 bg-surface/90 backdrop-blur-md px-3 py-1.5 text-xs font-semibold tracking-wide uppercase rounded-full shadow-sm">Before</span>
+                      <img src={originalSrc} alt="Original room" className="w-full h-full object-contain object-center" fetchPriority="high" decoding="async" />
                     </div>
                     <div className="rounded-xl overflow-hidden relative bg-surface-alt/40 flex items-center justify-center aspect-[4/3] sm:aspect-[16/10] w-full">
-                      <span className="absolute top-3 right-3 z-10 bg-surface/90 backdrop-blur-md px-3 py-1.5 text-xs font-semibold tracking-wide uppercase rounded-full shadow-sm">Redesigned</span>
-                      <img src={generatedSrc} alt="Redesigned room" className="w-full h-full object-cover object-center" loading="eager" fetchPriority="high" decoding="async" />
+                      <span className="absolute top-3 right-3 z-10 bg-surface/90 backdrop-blur-md px-3 py-1.5 text-xs font-semibold tracking-wide uppercase rounded-full shadow-sm">After</span>
+                      <img src={generatedSrc} alt="Redesigned room" className="w-full h-full object-contain object-center" loading="eager" fetchPriority="high" decoding="async" />
                     </div>
                   </div>
                 )}
@@ -836,10 +825,10 @@ function VersionThumbnail({ generation, isActive, isDeleteDisabled, isDeleting, 
       {!isDeleteDisabled && (
         <button
           onClick={(e) => { e.stopPropagation(); setShowMenu(true); }}
-          className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 focus:opacity-100 h-6 w-6 rounded-full bg-black/60 text-white flex items-center justify-center transition-opacity z-10"
+          className="absolute top-1.5 right-1.5 h-7 w-7 rounded-full bg-black/70 text-white flex items-center justify-center transition-opacity z-10 opacity-90 hover:opacity-100"
           aria-label="Delete this version"
         >
-          <Trash2 size={12} />
+          <Trash2 size={13} />
         </button>
       )}
 

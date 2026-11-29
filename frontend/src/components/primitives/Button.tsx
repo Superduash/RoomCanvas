@@ -22,13 +22,13 @@ const variantClasses: Record<Variant, string> = {
     'bg-accent text-white shadow-xs',
     'hover:bg-accent-hover hover:shadow-md hover:-translate-y-[1px]',
     'active:bg-accent-hover active:shadow-xs active:translate-y-0 active:scale-[0.98]',
-    'disabled:opacity-50 disabled:hover:bg-accent disabled:hover:shadow-xs disabled:hover:translate-y-0 disabled:active:scale-100',
+    'disabled:bg-surface-alt disabled:text-text-tertiary disabled:border disabled:border-border disabled:shadow-none disabled:opacity-100 disabled:hover:bg-surface-alt disabled:hover:shadow-none disabled:hover:translate-y-0 disabled:active:scale-100',
   ].join(' '),
   secondary: [
     'bg-surface-raised text-text-primary border border-border-strong shadow-xs',
     'hover:border-text-tertiary/40 hover:bg-surface-raised hover:shadow-sm hover:-translate-y-[1px]',
     'active:bg-surface-alt active:border-border-strong active:translate-y-0 active:scale-[0.98]',
-    'disabled:opacity-50 disabled:hover:bg-surface-raised disabled:hover:border-border-strong disabled:hover:translate-y-0',
+    'disabled:bg-surface-alt disabled:text-text-tertiary disabled:border-border disabled:shadow-none disabled:opacity-100 disabled:hover:bg-surface-alt disabled:hover:border-border disabled:hover:translate-y-0',
   ].join(' '),
   ghost: [
     'bg-transparent text-text-secondary',

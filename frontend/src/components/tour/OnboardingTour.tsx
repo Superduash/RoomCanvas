@@ -1,10 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Sparkles, Camera, Palette, Ruler, SplitSquareHorizontal,
   ChevronRight, ChevronLeft, X, Check
 } from 'lucide-react';
 import { Button } from '../primitives/Button';
+import { useAuth } from '../../auth/AuthProvider';
 
 interface TourStep {
   title: string;
@@ -16,62 +18,62 @@ interface TourStep {
 
 const TOUR_STEPS: TourStep[] = [
   {
-    title: '1. Photograph Your Room',
-    subtitle: 'Preserving Your True Architecture',
+    title: '1. Take a photo',
+    subtitle: 'Walls and windows stay where they are',
     description:
-      'Snap your room from a corner at eye level with the lights turned on. Our spatial model locks your walls, ceiling, windows, and doors in place while swapping out clutter.',
+      'Stand in a corner at chest height with the lights on and get the whole room in. Landscape photos work best.',
     tips: [
-      'Capture where the floor meets two walls for optimal depth mapping',
-      'Wide-angle phone camera shots work best',
-      'No need to clean up first — the AI clears movable clutter'
+      'Show where the floor meets the walls',
+      'Turn on room lights and open curtains',
+      'Supports JPG, PNG, and WebP up to 10 MB'
     ],
     icon: Camera,
   },
   {
-    title: '2. Curate Your Aesthetic',
-    subtitle: 'From Minimalist to Luxury Contemporary',
+    title: '2. Pick a style',
+    subtitle: 'See how your room could look',
     description:
-      'Choose from curated interior styles or input your exact color palette, material preferences, and budget tier. Each style is backed by real designer templates.',
+      'Choose a style and add any notes you want, like keeping a specific sofa or avoiding dark colours.',
     tips: [
-      'Set budget tier from Budget to Premium',
-      'Specify must-have pieces like an L-shaped sofa or study desk',
-      'Choose lighting moods like warm 3000K or natural daylight'
+      'Pick from 10 interior styles',
+      'Add must-have items or things to avoid',
+      'Choose warm, cool, or daylight lighting'
     ],
     icon: Palette,
   },
   {
-    title: '3. Measure with Precision',
-    subtitle: 'Augmented Reality & Photo Measure',
+    title: '3. Measure your room',
+    subtitle: 'Rough checks before you buy',
     description:
-      'Use the Live AR tool to measure wall lengths, window frames, and clearances on WebXR devices with magnetic corner snapping and draggable endpoints.',
+      'Use photo measure on any design, or Live AR measure on supported Android Chrome phones. Always double-check with a tape measure before buying furniture.',
     tips: [
-      'Snap endpoints directly to existing corners',
-      'Toggle metric (meters/cm) or imperial (feet/inches) anytime',
-      'Tap any line to adjust or extend it without restarting'
+      'Switch between metres and feet anytime',
+      'Tap a saved measurement chip to adjust or delete it',
+      'Use as a rough guide alongside your tape measure'
     ],
     icon: Ruler,
   },
   {
-    title: '4. Compare & Inspect Renders',
-    subtitle: '1:1 Visual Superimposition',
+    title: '4. Compare before and after',
+    subtitle: 'Check every detail',
     description:
-      'Wipe smoothly across the Compare Slider to see before & after at identical scale. Toggle side-by-side or final render modes with high-definition clarity.',
+      'Drag the slider to compare your original photo with the new design. Switch to side-by-side view or download the image.',
     tips: [
-      'Both images are locked to the exact same rendered scale',
-      'Drag smoothly on touchscreens or use Left/Right arrow keys',
-      'Export high-resolution images for contractors and furniture shopping'
+      'Drag on touchscreens or use Left/Right arrow keys',
+      'Switch between Compare, Side by Side, and Final Only',
+      'Download your favourite versions anytime'
     ],
     icon: SplitSquareHorizontal,
   },
   {
-    title: '5. Iterative Design Timeline',
-    subtitle: 'Refine in Plain English',
+    title: '5. Change one thing at a time',
+    subtitle: 'Your first design stays saved',
     description:
-      'Don’t like a coffee table? Ask to swap it for a round walnut table or add recessed lighting. Every change creates a version in your timeline so you never lose progress.',
+      'Want a different rug or wall colour? Type it in plain words. Each change creates a new version in your timeline.',
     tips: [
-      'Type natural language edits in the Refinement panel',
-      'Right-click or tap the 3-dots on library cards to rename or duplicate',
-      'Compare different style variations side-by-side'
+      'Describe one change at a time for cleaner results',
+      'Use "Try another take" for a fresh variation',
+      'Rename, duplicate, or manage designs from your Library'
     ],
     icon: Sparkles,
   },
@@ -82,20 +84,22 @@ const TOUR_STORAGE_KEY = 'roomcanvas_tour_completed';
 export function OnboardingTour() {
   const [isOpen, setIsOpen] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
+  const { isAuthenticated } = useAuth();
+  const location = useLocation();
 
   useEffect(() => {
-    // Check if tour should auto-open on first visit
+    // Show automatically only to signed-in users on the upload page who haven't seen it
+    if (!isAuthenticated || location.pathname !== '/upload') return;
     try {
       const completed = localStorage.getItem(TOUR_STORAGE_KEY);
       if (!completed) {
-        // Small delay so page mounts smoothly before tour appears
-        const timer = setTimeout(() => setIsOpen(true), 1200);
+        const timer = setTimeout(() => setIsOpen(true), 800);
         return () => clearTimeout(timer);
       }
     } catch {
       // localStorage may be disabled in private browsing
     }
-  }, []);
+  }, [isAuthenticated, location.pathname]);
 
   useEffect(() => {
     const handleStartTour = () => {

@@ -4,7 +4,7 @@ import { Search, X, Clock, FileText, Palette } from 'lucide-react';
 import { useDebounce } from '../../hooks/useDebounce';
 import { logger } from '../../lib/logger';
 import { useHistory, useStyles } from '../../api/queries';
-import { cn } from '../../lib/utils';
+import { cn, styleLabel } from '../../lib/utils';
 import { formatStyleName, getProjectDisplayTitle } from '../../utils/formatters';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -237,8 +237,8 @@ export function GlobalSearch({ isMobile = false, onNavigate }: GlobalSearchProps
         break;
       case 'popular_style':
       case 'style':
-        saveRecentSearch(item.styleId);
-        navigate('/upload', { state: { selectedStyle: item.styleId } });
+        saveRecentSearch(styleLabel(item.styleId));
+        navigate(`/upload?style=${encodeURIComponent(item.styleId)}`);
         break;
       case 'project':
         navigate(`/results/${item.id}`);
@@ -398,7 +398,7 @@ export function GlobalSearch({ isMobile = false, onNavigate }: GlobalSearchProps
                                 <div className="flex h-8 w-8 items-center justify-center rounded-md bg-surface-alt group-hover:bg-surface text-text-secondary">
                                   <Palette className="h-4 w-4" />
                                 </div>
-                                <span className="text-sm text-text-secondary group-hover:text-text-primary">{s.id}</span>
+                                <span className="text-sm text-text-secondary group-hover:text-text-primary">{styleLabel(s.id)}</span>
                               </li>
                             )
                           })}
@@ -453,7 +453,7 @@ export function GlobalSearch({ isMobile = false, onNavigate }: GlobalSearchProps
                                 <div className={cn("flex items-center justify-center rounded-md bg-surface-alt text-text-secondary group-hover:bg-surface", isMobile ? "h-10 w-10" : "h-8 w-8")}>
                                   <Palette className="h-4 w-4" />
                                 </div>
-                                <span className="text-sm text-text-secondary group-hover:text-text-primary">{item.styleId}</span>
+                                <span className="text-sm text-text-secondary group-hover:text-text-primary">{styleLabel(item.styleId)}</span>
                               </div>
                             )}
                             {item.type === 'project' && (
@@ -480,7 +480,7 @@ export function GlobalSearch({ isMobile = false, onNavigate }: GlobalSearchProps
                                   <Palette className="h-4 w-4" />
                                 </div>
                                 <span className="text-sm text-text-primary flex-1 truncate">
-                                  <Highlight text={item.styleId} query={debouncedQuery} />
+                                  <Highlight text={styleLabel(item.styleId)} query={debouncedQuery} />
                                 </span>
                               </>
                             )}

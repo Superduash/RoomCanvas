@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom';
 import { Mail } from 'lucide-react';
 import { RoomCanvasLogoMark } from './TopNav';
+import { useStyles } from '../../api/queries';
+import { styleLabel } from '../../lib/utils';
 
 function FooterLink({ to, href, children }: { to?: string; href?: string; children: React.ReactNode }) {
   const className = "text-xs sm:text-sm text-text-tertiary hover:text-text-primary transition-colors duration-fast w-fit focus-visible:outline-none focus-visible:underline decoration-accent touch-manipulation";
@@ -20,6 +22,11 @@ function FooterLink({ to, href, children }: { to?: string; href?: string; childr
 
 export function Footer() {
   const year = new Date().getFullYear();
+  const { data: styles } = useStyles();
+  const footerStyles = styles && styles.length > 0
+    ? styles.slice(0, 6).map((s) => s.id)
+    : ['modern_minimalist', 'scandinavian', 'japandi', 'industrial', 'luxury_contemporary', 'bohemian'];
+
   return (
     <footer className="border-t border-border bg-surface mt-auto">
       <div className="mx-auto max-w-content px-4 sm:px-6 py-8 sm:py-10 lg:py-12">
@@ -50,8 +57,8 @@ export function Footer() {
           <div>
             <h4 className="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-text-tertiary mb-2.5 sm:mb-4 select-none">Styles</h4>
             <nav className="flex flex-col gap-2 sm:gap-3">
-              {['Modern', 'Minimalist', 'Scandinavian', 'Japandi', 'Industrial', 'Contemporary'].map(s => (
-                <FooterLink key={s} to={`/upload?style=${s.toLowerCase().replace(' ','_')}`}>{s}</FooterLink>
+              {footerStyles.map((id) => (
+                <FooterLink key={id} to={`/upload?style=${encodeURIComponent(id)}`}>{styleLabel(id)}</FooterLink>
               ))}
             </nav>
           </div>

@@ -31,6 +31,20 @@ export function SignInPage() {
     });
   }, [awaitingSync, isSyncing, profile, from, navigate]);
 
+  // Reset Google spinner if user closes popup or returns via focus/pageshow, or after 10s
+  useEffect(() => {
+    if (!googleLoading) return;
+    const reset = () => setGoogleLoading(false);
+    const timer = window.setTimeout(reset, 10_000);
+    window.addEventListener('focus', reset);
+    window.addEventListener('pageshow', reset);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', reset);
+      window.removeEventListener('pageshow', reset);
+    };
+  }, [googleLoading]);
+
   const handleSubmit = async (ev: React.FormEvent) => {
     ev.preventDefault();
     if (!email || !password) return;
@@ -50,16 +64,16 @@ export function SignInPage() {
     setGoogleLoading(true);
     try {
       const result = await signInWithGoogle(remember);
-      // If result is null, we're in redirect flow - page will navigate away
       if (result) {
         toast.success('Welcome back!');
         setAwaitingSync(true);
+      } else {
+        setGoogleLoading(false);
       }
     } catch (err: any) {
       toast.error(getFriendlyApiError(err));
       setGoogleLoading(false);
     }
-    // Don't setGoogleLoading(false) if redirect happened - page is navigating away
   };
 
   return (

@@ -35,6 +35,11 @@ export interface Variation {
   image_path: string;
   seed: number;
   created_at: string;
+  thumb_url?: string | null;
+  medium_url?: string | null;
+  width?: number | null;
+  height?: number | null;
+  blurhash?: string | null;
 }
 
 export type GenerationStatus = 'pending' | 'analyzed' | 'completed' | 'failed' | 'failed_analysis';
@@ -55,10 +60,16 @@ export interface GenerationOut {
   model_version: string | null;
   status: GenerationStatus;
   error: string | null;
+  error_code?: string | null;
   processing_time_sec: number;
   selected_variation_id: number | null;
   created_at: string;
   variations: Variation[];
+  thumb_url?: string | null;
+  medium_url?: string | null;
+  width?: number | null;
+  height?: number | null;
+  blurhash?: string | null;
 }
 
 export interface Project {
@@ -141,6 +152,7 @@ export interface CustomizationOptions {
 export interface AppConfig {
   max_upload_mb: number;
   allowed_types: string[];
+  features?: Record<string, boolean>;
 }
 
 export interface HealthStatus {

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
-import { AlertTriangle, RefreshCw, ArrowLeft, Loader2, Sparkles, CheckCircle2 } from 'lucide-react';
+import { AlertTriangle, RefreshCw, ArrowLeft, Loader2, Sparkles } from 'lucide-react';
 import { AnalysisStepper } from '../components/analysis/AnalysisStepper';
 import { Button } from '../components/primitives/Button';
 import { usePollGeneration } from '../hooks/usePollGeneration';
@@ -12,15 +11,14 @@ import { useUIStore } from '../store/uiStore';
 import { logger } from '../lib/logger';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
+import { getGenerationErrorInfo } from '../utils/errors';
+import { CopyDetailsButton } from '../components/common/CopyDetailsButton';
 
 const STEPS = [
-  'Mapping structural boundaries & wall positions...',
-  'Calculating ambient daylight & interior lighting vectors...',
-  'Segmenting movable furniture & identifying floor plane...',
-  'Extracting architectural palette & material textures...',
-  'Harmonizing proportional furniture & spatial clearances...',
-  'Composing generative design pipeline...',
-  'Synthesizing photorealistic architectural render...',
+  'Uploading your photo',
+  'Looking at your room',
+  'Designing the new look',
+  'Saving your pictures',
 ];
 
 const STEP_DURATION_MS = 2500;
@@ -204,27 +202,31 @@ export function AnalysisPage() {
 
   // Error state
   if (workflowState === 'ERROR' || generateError) {
+    const errInfo = getGenerationErrorInfo(generateError || generation?.error, generation?.error_code);
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] px-6 text-center page-enter">
         <div className="flex items-center justify-center h-16 w-16 rounded-2xl bg-danger-subtle border border-danger/20 mb-6 shadow-sm">
           <AlertTriangle className="h-7 w-7 text-danger" />
         </div>
-        <h1 className="text-xl font-semibold text-text-primary mb-2">Generation Failed</h1>
-        <p className="text-base text-text-secondary mb-1">
-          We encountered an issue while generating your design.
+        <h1 className="text-xl font-semibold text-text-primary mb-2">Design failed</h1>
+        <p className="text-base text-text-secondary mb-6 max-w-md">
+          {errInfo.message}
         </p>
-        {generateError && (
-          <p className="text-sm text-text-tertiary mb-8 max-w-md bg-surface-alt p-3 rounded-lg border border-border mt-3">{generateError}</p>
-        )}
-        <div className="flex flex-col sm:flex-row gap-3">
-          <Button variant="primary" size="lg" onClick={handleRetry} icon={<RefreshCw className="h-4 w-4" />}>
-            Try Again
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {errInfo.fix && (
+            <Link to={errInfo.fix.to}>
+              <Button variant="primary" size="lg">{errInfo.fix.label}</Button>
+            </Link>
+          )}
+          <Button variant={errInfo.fix ? 'secondary' : 'primary'} size="lg" onClick={handleRetry} icon={<RefreshCw className="h-4 w-4" />}>
+            Try again
           </Button>
           <Link to="/upload">
-            <Button variant="secondary" size="lg" icon={<ArrowLeft className="h-4 w-4" />}>
-              Back to Upload
+            <Button variant="ghost" size="lg" icon={<ArrowLeft className="h-4 w-4" />}>
+              Back to upload
             </Button>
           </Link>
+          <CopyDetailsButton rawError={generateError || generation?.error} generationId={generationId} code={errInfo.code} />
         </div>
       </div>
     );
@@ -234,101 +236,30 @@ export function AnalysisPage() {
 
   return (
     <div className="mx-auto w-full max-w-2xl px-6 py-20 flex flex-col items-center page-enter min-h-[80vh] justify-center">
-      
-      {/* Fallback analysis notice */}
-      {analysis?.room_type === 'Unknown' && (
-        <motion.div 
-          initial={{ opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="mb-10 w-full rounded-xl bg-warning-subtle border border-warning/20 p-4 flex items-start gap-3 shadow-sm"
-        >
-          <AlertTriangle className="h-5 w-5 text-warning flex-shrink-0 mt-0.5" />
-          <div>
-            <p className="text-sm font-semibold text-warning mb-0.5">Partial Analysis</p>
-            <p className="text-sm text-warning/80 leading-relaxed">
-              We couldn't fully map this room automatically, but the AI will still attempt to generate a design based on the available visual context.
-            </p>
-          </div>
-        </motion.div>
-      )}
-
       {/* Hero / Header */}
-      <div className="text-center mb-16 flex flex-col items-center">
+      <div className="text-center mb-12 flex flex-col items-center">
         <div className="relative mb-8">
-          <div className="absolute inset-0 bg-accent blur-xl opacity-20 rounded-full scale-150" />
           <div className="relative flex items-center justify-center h-20 w-20 rounded-full bg-surface border border-border shadow-md">
             {stepperDone && (isPending || workflowState === 'GENERATING' || workflowState === 'ANALYZING') ? (
                <Loader2 className="h-8 w-8 text-accent animate-spin" />
             ) : (
-               <Sparkles className="h-8 w-8 text-accent animate-pulse" />
+               <Sparkles className="h-8 w-8 text-accent" />
             )}
           </div>
         </div>
         
         <h1 className="text-3xl md:text-4xl font-semibold tracking-tight text-text-primary mb-3">
-          Composing your redesign
+          Making your design
         </h1>
         <p className="text-base text-text-secondary max-w-md">
-          Analyzing spatial depth, room architecture, and lighting to generate your high-fidelity render.
+          This takes about a minute. You can leave this page — it will be in your library when it&apos;s done.
         </p>
       </div>
 
       {/* Stepper Area */}
-      <div className="w-full max-w-md mx-auto mb-16">
+      <div className="w-full max-w-md mx-auto">
         <AnalysisStepper steps={STEPS} currentIndex={currentStep} />
       </div>
-
-      {/* Live extraction data */}
-      <div className="w-full h-40">
-        <AnimatePresence mode="wait">
-          {currentStep >= 2 ? (
-            <motion.div
-              key="data-card"
-              initial={{ opacity: 0, y: 20, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.5, ease: 'easeOut' }}
-              className="w-full rounded-2xl border border-border bg-surface p-6 shadow-sm"
-            >
-              <div className="flex items-center gap-2 mb-4 pb-3 border-b border-border/50">
-                <CheckCircle2 className="h-4 w-4 text-success" />
-                <h3 className="text-xs font-semibold uppercase tracking-widest text-text-secondary">
-                  Analysis Results
-                </h3>
-              </div>
-              
-              <div className="grid grid-cols-2 gap-x-8 gap-y-4">
-                {analysis && analysis.room_type !== 'Unknown' && (
-                  <div>
-                    <p className="text-xs text-text-tertiary mb-1">Detected Space</p>
-                    <p className="text-sm font-medium text-text-primary">{analysis.room_type}</p>
-                  </div>
-                )}
-                
-                {currentStep >= 3 && (() => {
-                  const objectCount = (analysis?.movable_objects?.length ?? 0) + (analysis?.built_in_objects?.length ?? 0);
-                  return objectCount > 0 && (
-                    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-                      <p className="text-xs text-text-tertiary mb-1">Identified Objects</p>
-                      <p className="text-sm font-medium text-text-primary">{objectCount} components mapped</p>
-                    </motion.div>
-                  );
-                })()}
-                
-                {currentStep >= 4 && analysis?.budget_summary?.grand_total && (
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="col-span-2">
-                    <p className="text-xs text-text-tertiary mb-1">Estimated Renovation Budget</p>
-                    <p className="text-sm font-medium text-text-primary">${analysis.budget_summary.grand_total.min ?? 0}–${analysis.budget_summary.grand_total.max ?? 0}</p>
-                  </motion.div>
-                )}
-              </div>
-            </motion.div>
-          ) : (
-             <div key="empty" className="w-full h-full" />
-          )}
-        </AnimatePresence>
-      </div>
-
     </div>
   );
 }

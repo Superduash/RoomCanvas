@@ -26,9 +26,9 @@ export function ArUnsupportedFallback() {
         </p>
 
         <div className="flex flex-col gap-3 w-full">
-          <Link to="/" className="w-full">
+          <Link to="/history" className="w-full">
             <Button variant="primary" className="w-full shadow-md hover:shadow-lg transition-shadow" icon={<Camera size={18} />}>
-              Use Photo Measure
+              Use Photo Measure in Library
             </Button>
           </Link>
           <Link to="/" className="w-full">

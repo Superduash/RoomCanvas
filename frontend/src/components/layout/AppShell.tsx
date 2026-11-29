@@ -1,6 +1,5 @@
 import { Outlet, useLocation, Navigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
-import { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
 import { Loader2 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
 import { TopNav } from './TopNav';
@@ -12,23 +11,8 @@ import { AuthModal } from '../auth/AuthModal';
 import { VerificationBanner } from '../auth/VerificationBanner';
 import { OnboardingTour } from '../tour/OnboardingTour';
 
-function useScrollProgress() {
-  const [progress, setProgress] = useState(0);
-  useEffect(() => {
-    const update = () => {
-      const { scrollTop, scrollHeight, clientHeight } = document.documentElement;
-      setProgress(scrollHeight > clientHeight ? scrollTop / (scrollHeight - clientHeight) : 0);
-    };
-    window.addEventListener('scroll', update, { passive: true });
-    update();
-    return () => window.removeEventListener('scroll', update);
-  }, []);
-  return progress;
-}
-
 export function AppShell() {
   const location = useLocation();
-  const scrollProgress = useScrollProgress();
   const { isLoading, isSyncing, isAuthenticated, profile, syncError } = useAuth();
 
   // Block ALL rendering while Firebase is initializing or backend is syncing.
@@ -55,13 +39,6 @@ export function AppShell() {
 
   return (
     <div className="min-h-screen flex flex-col bg-bg">
-      {/* Scroll Progress Indicator */}
-      <div
-        className="fixed top-0 left-0 h-[2px] bg-accent z-[100] transition-all duration-75 ease-out origin-left"
-        style={{ width: `${scrollProgress * 100}%` }}
-        aria-hidden="true"
-      />
-
       {/* Skip to main content */}
       <a
         href="#main-content"
@@ -75,18 +52,15 @@ export function AppShell() {
       <VerificationBanner />
 
       <main id="main-content" className="flex-1 flex flex-col relative" tabIndex={-1}>
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={location.pathname}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className="flex-1 flex flex-col w-full"
-          >
-            <Outlet />
-          </motion.div>
-        </AnimatePresence>
+        <motion.div
+          key={location.pathname}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.12, ease: 'easeOut' }}
+          className="flex-1 flex flex-col w-full"
+        >
+          <Outlet />
+        </motion.div>
       </main>
 
       <Footer />
