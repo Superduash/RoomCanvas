@@ -22,7 +22,7 @@ from app.database.session import engine
 from app.repositories.generation_repository import GenerationRepository
 from app.services.storage_service import StorageService
 from app.services.usage_service import PLATFORM_SEMAPHORE, record_platform_success
-from app.utils.error_mapper import ProviderAppError, map_provider_error
+from app.utils.error_mapper import ProviderAppError, map_provider_error, classify_internal_error
 from app.utils.exceptions import InferenceServiceError
 from app.utils.image_utils import resize_for_upload
 
@@ -319,8 +319,21 @@ class GenerationService:
                 )
 
             except Exception as e:
-                mapped = map_provider_error(e, "gemini", "", "image") if not isinstance(e, ProviderAppError) else e
-                logger.error(f"Generation id={generation_id} failed [{mapped.code}]: {mapped.detail}", exc_info=not isinstance(e, ProviderAppError))
+                # Classify error properly - don't map everything to provider errors
+                if isinstance(e, ProviderAppError):
+                    mapped = e
+                elif isinstance(e, InferenceServiceError):
+                    # Storage errors already wrapped
+                    mapped = classify_internal_error(e, generation.stage or "unknown")
+                else:
+                    # Internal error (storage, DB, PIL, etc)
+                    mapped = classify_internal_error(e, generation.stage or "unknown")
+                
+                logger.error(
+                    f"Generation id={generation_id} failed [{mapped.code}] stage={generation.stage or 'unknown'} "
+                    f"cause={type(e).__name__}: {mapped.detail}",
+                    exc_info=not isinstance(e, (ProviderAppError, InferenceServiceError))
+                )
                 try:
                     generation.status = "failed"
                     generation.error_code = mapped.code

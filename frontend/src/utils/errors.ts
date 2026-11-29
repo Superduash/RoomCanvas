@@ -55,6 +55,9 @@ export type GenerationErrorCode =
   | 'PROVIDER_DOWN'
   | 'APP_LIMIT'
   | 'STORAGE_UNAVAILABLE'
+  | 'STORAGE_NOT_CONFIGURED'
+  | 'DB_ERROR'
+  | 'INTERNAL'
   | 'UNKNOWN';
 
 export interface GenerationErrorInfo {
@@ -72,7 +75,8 @@ export function getGenerationErrorInfo(
   if (!code || ![
     'RATE_LIMIT', 'NO_CREDIT', 'IMAGE_NEEDS_BILLING', 'KEY_INVALID', 'NEEDS_KEY',
     'MODEL_UNAVAILABLE', 'NO_IMAGE', 'TIMEOUT', 'SAFETY_BLOCKED', 'BAD_IMAGE',
-    'PROVIDER_DOWN', 'APP_LIMIT', 'STORAGE_UNAVAILABLE', 'UNKNOWN'
+    'PROVIDER_DOWN', 'APP_LIMIT', 'STORAGE_UNAVAILABLE', 'STORAGE_NOT_CONFIGURED', 
+    'DB_ERROR', 'INTERNAL', 'UNKNOWN'
   ].includes(code)) {
     const raw = (error || '').toLowerCase();
     if (raw.includes('free plan') || raw.includes('billing') && raw.includes('gemini')) {
@@ -143,6 +147,12 @@ export function getGenerationErrorInfo(
       };
     case 'STORAGE_UNAVAILABLE':
       return { code, message: 'We made your design but couldn't save it. Please try again.' };
+    case 'STORAGE_NOT_CONFIGURED':
+      return { code, message: "Image storage isn't set up on the server." };
+    case 'DB_ERROR':
+      return { code, message: "We couldn't save your progress. Please try again." };
+    case 'INTERNAL':
+      return { code, message: 'Something went wrong on our side. Try again.' };
     default:
       return { code: 'UNKNOWN', message: 'Something went wrong on our side. Try again.' };
   }

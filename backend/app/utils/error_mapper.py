@@ -34,8 +34,49 @@ USER_ERROR_MESSAGES = {
     "APP_LIMIT": "You've reached the daily limit in RoomCanvas. Use your own key or try again tomorrow.",
     "NEEDS_KEY": "No AI key is configured. Add a Gemini key in Settings or try a sample room.",
     "STORAGE_UNAVAILABLE": "We made your design but couldn't save it. Please try again.",
+    "STORAGE_NOT_CONFIGURED": "Image storage isn't set up on the server.",
+    "DB_ERROR": "We couldn't save your progress. Please try again.",
+    "INTERNAL": "Something went wrong on our side. Try again.",
     "UNKNOWN": "Something went wrong on our side. Try again.",
 }
+
+
+def classify_internal_error(exc: Exception, stage: str = "") -> ProviderAppError:
+    """Classify non-provider errors (storage, DB, internal bugs) with correct codes."""
+    exc_type = type(exc).__name__
+    exc_str = str(exc)
+    exc_lower = exc_str.lower()
+    
+    # Truncate and clean error detail (never store HTML)
+    detail = exc_str
+    if '<html' in detail.lower() or '<!doctype' in detail.lower():
+        detail = f"{exc_type} at stage={stage}: HTML error page (likely 520)"
+    detail = detail[:500]
+    
+    # Storage errors
+    if isinstance(exc, InferenceServiceError) and exc.status_code == 503 and "storage" in exc_lower:
+        if "not configured" in exc_lower:
+            return ProviderAppError("STORAGE_NOT_CONFIGURED", USER_ERROR_MESSAGES["STORAGE_NOT_CONFIGURED"], False, detail, 503)
+        return ProviderAppError("STORAGE_UNAVAILABLE", USER_ERROR_MESSAGES["STORAGE_UNAVAILABLE"], True, detail, 503)
+    
+    # JSONDecodeError from storage3 (HTML error pages)
+    if "jsondecode" in exc_type.lower():
+        return ProviderAppError("STORAGE_UNAVAILABLE", USER_ERROR_MESSAGES["STORAGE_UNAVAILABLE"], True, detail, 503)
+    
+    # httpx errors from storage operations
+    if "httpx" in exc_type.lower() or "transport" in exc_type.lower() or "network" in exc_type.lower():
+        return ProviderAppError("STORAGE_UNAVAILABLE", USER_ERROR_MESSAGES["STORAGE_UNAVAILABLE"], True, detail, 503)
+    
+    # Supabase/storage3 errors
+    if "storage3" in exc_type.lower() or "supabase" in exc_type.lower():
+        return ProviderAppError("STORAGE_UNAVAILABLE", USER_ERROR_MESSAGES["STORAGE_UNAVAILABLE"], True, detail, 503)
+    
+    # Database errors
+    if "sqlalchemy" in exc_type.lower() or "operational" in exc_type.lower() or "integrity" in exc_type.lower():
+        return ProviderAppError("DB_ERROR", USER_ERROR_MESSAGES["DB_ERROR"], True, detail, 500)
+    
+    # Everything else is internal
+    return ProviderAppError("INTERNAL", USER_ERROR_MESSAGES["INTERNAL"], True, detail, 500)
 
 
 def map_provider_error(
