@@ -251,7 +251,7 @@ export const HistoryCard = memo(function HistoryCard({
         <div
           className={cn(
             'relative overflow-hidden bg-surface-alt',
-            viewMode === 'grid' ? 'w-full aspect-[4/3]' : 'w-48 h-full shrink-0'
+            viewMode === 'grid' ? 'w-full aspect-[4/3]' : 'w-48 h-full min-h-[8rem] shrink-0'
           )}
         >
           <Link
@@ -298,6 +298,7 @@ export const HistoryCard = memo(function HistoryCard({
                 className="absolute inset-0 z-20 bg-surface/95 backdrop-blur-md"
               >
                 <CompareSlider
+                  key={`compare-${p.id}`}
                   beforeSrc={originalSrc}
                   afterSrc={thumbnail}
                   fillParent
@@ -364,17 +365,27 @@ export const HistoryCard = memo(function HistoryCard({
                 to={`/results/${p.id}`}
                 className="block focus-visible:outline-none focus-visible:underline decoration-accent"
               >
-                <h3 className="text-base font-semibold text-text-primary mb-1 truncate">
-                  {projectTitle}
-                </h3>
+                {!imgLoaded ? (
+                  <Skeleton className="h-4 w-40 mb-1" />
+                ) : (
+                  <h3 className="text-base font-semibold text-text-primary mb-1 truncate">
+                    {projectTitle}
+                  </h3>
+                )}
                 <div className="flex items-center gap-2 text-xs text-text-secondary">
-                  <span>{designType}</span>
-                  <span>&bull;</span>
-                  <span>{formatRelativeTime(p.last_updated_at)}</span>
-                  <span>&bull;</span>
-                  <span>
-                    {p.version_count} {p.version_count === 1 ? 'Version' : 'Versions'}
-                  </span>
+                  {!imgLoaded ? (
+                    <Skeleton className="h-3 w-48" />
+                  ) : (
+                    <>
+                      <span>{designType}</span>
+                      <span>&bull;</span>
+                      <span>{formatRelativeTime(p.last_updated_at)}</span>
+                      <span>&bull;</span>
+                      <span>
+                        {p.version_count} {p.version_count === 1 ? 'Version' : 'Versions'}
+                      </span>
+                    </>
+                  )}
                 </div>
               </Link>
             </div>

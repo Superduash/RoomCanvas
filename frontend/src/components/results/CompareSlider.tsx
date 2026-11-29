@@ -223,20 +223,16 @@ export function CompareSlider({
     rafId.current = requestAnimationFrame(step);
   }, [updateDOM]);
 
-  // Trigger reveal animation when image loads or when a new image is set
+  // Trigger reveal animation when image loads — only once per src change
   useEffect(() => {
-    if (afterLoaded) {
-      // Reset the reveal flag when a new image loads
-      hasPlayedReveal.current = false;
-
+    if (afterLoaded && !hasPlayedReveal.current) {
+      hasPlayedReveal.current = true;
       if (!prefersReducedMotion.current) {
         runRevealAnimation();
       } else {
-        // For reduced motion, just set to center immediately
         updateDOM(50);
         setPercent(50);
         setIsRevealing(false);
-        hasPlayedReveal.current = true;
       }
     }
 
@@ -248,20 +244,29 @@ export function CompareSlider({
     };
   }, [afterLoaded, runRevealAnimation, updateDOM]);
 
-  // Reset afterLoaded when the image source changes (new generation)
+  // Reset state when image source changes (new generation)
   useEffect(() => {
-    setAfterLoaded(false);
-    hasPlayedReveal.current = false;
-    setIsRevealing(false);
-    
-    // Check if the image is already fully loaded from browser cache
-    if (afterImgRef.current?.complete) {
-      setAfterLoaded(true);
-      if (afterImgRef.current.naturalWidth && afterImgRef.current.naturalHeight) {
-        setNaturalRatio(afterImgRef.current.naturalWidth / afterImgRef.current.naturalHeight);
-      }
+    // Cancel any in-flight animation first
+    if (rafId.current !== null) {
+      cancelAnimationFrame(rafId.current);
+      rafId.current = null;
     }
-  }, [afterSrc]);
+    setIsRevealing(false);
+    hasPlayedReveal.current = false;
+
+    // If browser already has this image cached, skip the loading state entirely
+    // and go straight to 50% — no re-animation for already-seen images
+    const img = afterImgRef.current;
+    if (img?.complete && img.naturalWidth && img.naturalHeight) {
+      setNaturalRatio(img.naturalWidth / img.naturalHeight);
+      updateDOM(50);
+      setPercent(50);
+      hasPlayedReveal.current = true; // mark played so the afterLoaded effect won't re-animate
+      setAfterLoaded(true);
+    } else {
+      setAfterLoaded(false);
+    }
+  }, [afterSrc, updateDOM]);
 
   const imgFitClass = objectFit === 'cover' ? 'object-cover' : 'object-contain';
 
