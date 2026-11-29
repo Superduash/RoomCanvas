@@ -279,64 +279,40 @@ async def duplicate_generation(
     copy_name = None if is_auto_label else f"Copy of {generation.room_type_detected.strip()}"
 
     try:
-        # Copy only real columns that exist
         new_gen = Generation(
             user_id=repo.user_id,
             original_image_path=generation.original_image_path,
-            original_width=generation.original_width,
-            original_height=generation.original_height,
             image_hash=generation.image_hash,
             room_type_detected=copy_name,
             room_confidence=generation.room_confidence,
             style=generation.style,
             redesign_prompt=generation.redesign_prompt,
-            change_summary=generation.change_summary,
             prompt_version=generation.prompt_version,
             analysis_json=generation.analysis_json,
-            scan_json=generation.scan_json,
-            options_json=generation.options_json,
             parent_generation_id=None,
-            root_id=None,  # New project
             provider=generation.provider,
             provider_version=generation.provider_version,
             model_used=generation.model_used,
             model_version=generation.model_version,
             status=generation.status,
             error=generation.error,
-            error_code=generation.error_code,
-            error_message=generation.error_message,
-            error_detail=generation.error_detail,
             processing_time_sec=generation.processing_time_sec,
         )
         repo.db.add(new_gen)
         await repo.db.flush()
 
-        # Copy variations with only real columns
-        copied_variation_id = None
         for v in generation.variations:
             new_var = Variation(
                 generation_id=new_gen.id,
+                variation_number=v.variation_number,
                 image_path=v.image_path,
-                thumb_path=v.thumb_path,
-                medium_path=v.medium_path,
-                width=v.width,
-                height=v.height,
                 seed=v.seed,
+                control_image_path=v.control_image_path,
             )
             repo.db.add(new_var)
-            # Track which variation to select if the original had one selected
-            if generation.selected_variation_id == v.id:
-                await repo.db.flush()
-                copied_variation_id = new_var.id
 
         await repo.db.commit()
         await repo.db.refresh(new_gen)
-        
-        # Set selected_variation_id to match original's selection
-        if copied_variation_id:
-            new_gen.selected_variation_id = copied_variation_id
-            await repo.db.commit()
-            await repo.db.refresh(new_gen)
     except Exception as ex:
         await repo.db.rollback()
         logger.error(f"Failed to duplicate generation {generation_id}: {ex}", exc_info=True)

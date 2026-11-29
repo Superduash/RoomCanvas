@@ -78,42 +78,17 @@ class GenerationRepository:
         return list(result.scalars().all())
 
     async def list_projects(self, limit: int = 50) -> list[dict]:
-        # 1. Get all root generations with at least one completed generation
-        roots_query = select(Generation).where(Generation.parent_generation_id.is_(None))
+        # Get all root generations
+        query = select(Generation).where(Generation.parent_generation_id.is_(None))
         if self.user_id is not None:
-            roots_query = roots_query.where(Generation.user_id == self.user_id)
-        roots_result = await self.db.execute(roots_query)
-        roots = list(roots_result.scalars().all())
-        
-        if not roots:
-            return []
-        
-        root_ids = [r.id for r in roots]
-        
-        # 2. Get all children in one query using root_id OR id (for roots that are their own root)
-        from sqlalchemy import or_
-        children_query = select(Generation).where(
-            or_(
-                Generation.root_id.in_(root_ids),
-                Generation.id.in_(root_ids)
-            )
-        )
-        if self.user_id is not None:
-            children_query = children_query.where(Generation.user_id == self.user_id)
-        children_result = await self.db.execute(children_query)
-        all_generations = list(children_result.scalars().all())
-        
-        # 3. Group by root_id and build projects
-        from collections import defaultdict
-        by_root = defaultdict(list)
-        for gen in all_generations:
-            root_key = gen.root_id or gen.id
-            by_root[root_key].append(gen)
+            query = query.where(Generation.user_id == self.user_id)
+        result = await self.db.execute(query)
+        roots = list(result.scalars().all())
         
         projects = []
         for root in roots:
-            root_key = root.root_id or root.id
-            all_gens = by_root[root_key]
+            descendants = await self._get_all_descendants(root.id)
+            all_gens = [root] + descendants
             
             completed_gens = [g for g in all_gens if g.status == "completed"]
             
@@ -121,6 +96,7 @@ class GenerationRepository:
                 continue
                 
             latest = max(completed_gens, key=lambda g: g.created_at)
+                
             last_updated_at = max(g.created_at for g in all_gens)
             version_count = len(all_gens)
             
@@ -138,24 +114,23 @@ class GenerationRepository:
         projects.sort(key=lambda p: p["last_updated_at"], reverse=True)
         return projects[:limit]
         
+    async def _get_all_descendants(self, root_id: int) -> list[Generation]:
+        descendants = []
+        children = await self.get_children(root_id)
+        for child in children:
+            descendants.append(child)
+            descendants.extend(await self._get_all_descendants(child.id))
+        return descendants
+
     async def get_project_timeline(self, root_id: int) -> list[Generation]:
-        # Single query: WHERE user_id = :uid AND (id = :root OR root_id = :root) ORDER BY created_at, id
-        from sqlalchemy import or_
-        query = select(Generation).where(
-            or_(
-                Generation.id == root_id,
-                Generation.root_id == root_id
-            )
-        ).order_by(Generation.created_at, Generation.id)
+        root = await self.get_by_id(root_id)
+        if not root:
+            return []
         
-        if self.user_id is not None:
-            query = query.where(Generation.user_id == self.user_id)
-        
-        result = await self.db.execute(query)
-        all_gens = list(result.scalars().all())
-        
+        all_gens = [root] + await self._get_all_descendants(root.id)
+        all_gens.sort(key=lambda g: g.created_at)
         return all_gens
-        
+
     async def set_selected_variation(self, generation_id: int, variation_id: int) -> Generation:
         generation = await self.get_by_id(generation_id)
         if not generation:

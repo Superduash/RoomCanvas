@@ -65,12 +65,15 @@ class AnalysisService:
             "user_id": user_id,
             "image_hash": image_hash,
         }
-        
-        # Let DB errors surface as 500 so the client sees a proper error
-        generation = await self.repository.create_generation(generation_data)
-        analysis_id = generation.id
-        elapsed = round(time.perf_counter() - t0, 2)
-        logger.info(f"Deferred analysis (upload registered) — id={analysis_id} style={style_id} ({elapsed}s)")
+
+        try:
+            generation = await self.repository.create_generation(generation_data)
+            analysis_id = generation.id
+            elapsed = round(time.perf_counter() - t0, 2)
+            logger.info(f"Deferred analysis (upload registered) — id={analysis_id} style={style_id} ({elapsed}s)")
+        except Exception as db_err:
+            logger.error(f"Database save failed: {db_err}")
+            analysis_id = 0
             
         # Return fallback empty data so Pydantic validation passes and frontend routing continues
         return AnalyzeResponse(

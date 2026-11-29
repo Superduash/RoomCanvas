@@ -18,9 +18,9 @@ IGNORE_DIRS = {
     # Test & Python caches
     "__pycache__", ".pytest_cache", "coverage", "htmlcov", ".mypy_cache", ".ruff_cache",
     # Non-essential folders for LLM reference (tests, migrations, scratch scripts, static public assets)
-    "tests", "scripts", "public",
+    "tests", "migrations", "scripts", "public",
     # Runtime & Local data
-    "storage", "logs", "credentials", "branding", ".cache", "tmp", "temp", "showcase"
+    "storage", "logs", "credentials", "branding", ".cache", "tmp", "temp"
 }
 
 # Binary and non-code file extensions to omit
@@ -48,9 +48,6 @@ EXCLUDED_FILENAMES = {
     ".DS_Store", "Thumbs.db", "desktop.ini",
     # Prior exports
     "Backend.txt", "Frontend.txt", "export_output.txt", "code_export.txt", "full_audit_out.txt", "Codebase_Reference.txt",
-    # Extra docs (keep only README and fix.md)
-    "Fixpromptspart1.md", "Fixpromptspart2.md", "polishes-part-1.md", "polishes-part-2.md",
-    "FIXES_COMPLETED.md", "IMPLEMENTATION_STATUS.md", "DEPLOY_FIX_PLAN.md", "README_DEPLOYMENT.md",
     # Scratch migration, database inspection, and test helper scripts
     "inspect_neon.py", "migrate.py", "migrate_defaults.py", "migrate_models.py", "migrate_sqlite.py",
     "neon_sync.sql", "test_imports.py", "generate-icons.js", "postcss.config.js",
@@ -64,7 +61,7 @@ EXCLUDED_FILENAMES = {
 
 # Explicitly allowed root files to share in reference exports
 SHARED_ROOT_FILES = {
-    "README.md", ".gitignore", "start-all.bat", "render.yaml", ".env.example", "LICENSE", "fix.md"
+    "README.md", ".gitignore", "start-all.bat", "render.yaml", ".env.example", "LICENSE"
 }
 
 def is_secret_file(filename: str) -> bool:
