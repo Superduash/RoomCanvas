@@ -18,7 +18,7 @@ from app.config import settings
 from app.database.session import engine, Base
 import app.database.models  # Ensure models are loaded before create_all
 from app.auth.firebase_admin_init import init_firebase_admin
-from app.routers import health, analyze, generate, refine, history, styles, providers, config, auth, measure, user_keys
+from app.routers import health, analyze, generate, refine, history, styles, providers, config, auth, measure, user_keys, usage, projects, me
 from app.utils.exceptions import InteriorAIError
 
 logger = logging_config.logger
@@ -35,6 +35,46 @@ async def _self_ping_loop():
                 logger.debug("Keep-alive ping sent.")
         except Exception:
             pass
+
+
+async def _sweep_stuck_jobs_once() -> None:
+    """Mark pending/analyzed generations older than 10 minutes as failed/TIMEOUT (JB-03)."""
+    from datetime import datetime, timezone, timedelta
+    from sqlalchemy import select
+    from app.database.session import AsyncSessionLocal
+    from app.database.models import Generation
+    from app.cache import invalidate_history_cache
+
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=10)
+    try:
+        async with AsyncSessionLocal() as session:
+            stmt = select(Generation).where(
+                Generation.status.in_(["pending", "analyzed"]),
+                Generation.created_at < cutoff,
+            )
+            stuck = list((await session.execute(stmt)).scalars().all())
+            if not stuck:
+                return
+            user_ids = set()
+            for g in stuck:
+                g.status = "failed"
+                g.error_code = "TIMEOUT"
+                g.error_message = "That took too long. Try again. A smaller photo can help."
+                g.error = g.error_message
+                if g.user_id:
+                    user_ids.add(g.user_id)
+            await session.commit()
+            for uid in user_ids:
+                invalidate_history_cache(uid)
+            logger.warning(f"Sweeper marked {len(stuck)} stuck generation(s) as TIMEOUT.")
+    except Exception as exc:
+        logger.debug(f"Sweeper pass skipped: {exc}")
+
+
+async def _sweeper_loop():
+    while True:
+        await asyncio.sleep(120)
+        await _sweep_stuck_jobs_once()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -139,12 +179,15 @@ Mode: {"Development" if settings.DEBUG else "Production"}
 
 
 
+    await _sweep_stuck_jobs_once()
     ping_task = asyncio.create_task(_self_ping_loop())
+    sweeper_task = asyncio.create_task(_sweeper_loop())
 
     yield  # ── Application runs here ─────────────────────────────────────────
 
     # ── Shutdown ─────────────────────────────────────────────────────────────
     ping_task.cancel()
+    sweeper_task.cancel()
     logger.info(f"{settings.APP_NAME} API shutting down.")
 
 
@@ -247,6 +290,10 @@ app.include_router(history.router,  prefix="/api")
 app.include_router(auth.router,     prefix="/api")
 app.include_router(measure.router,  prefix="/api")
 app.include_router(user_keys.router,prefix="/api")
+app.include_router(usage.router,    prefix="/api")
+app.include_router(projects.router, prefix="/api")
+app.include_router(projects.shared_router, prefix="/api")
+app.include_router(me.router,       prefix="/api")
 
 
 # ── Global Exception Handlers ─────────────────────────────────────────────────

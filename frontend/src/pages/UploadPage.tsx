@@ -7,7 +7,7 @@ import { Card } from '../components/primitives/Card';
 import { Button } from '../components/primitives/Button';
 import { Badge } from '../components/primitives/Badge';
 import { Skeleton } from '../components/primitives/Skeleton';
-import { useConfig, useStyles, useActiveProvider, useActiveTextProvider } from '../api/queries';
+import { useConfig, useStyles, useActiveProvider, useActiveTextProvider, useUsage } from '../api/queries';
 import { useUIStore } from '../store/uiStore';
 import { titleCase } from '../lib/utils';
 import { useRequireAuthAction } from '../auth/useRequireAuthAction';
@@ -24,6 +24,7 @@ export function UploadPage() {
   const { data: styles, isLoading: stylesLoading } = useStyles();
   const { data: activeImageProvider, isLoading: imageProviderLoading } = useActiveProvider();
   const { data: activeTextProvider, isLoading: textProviderLoading } = useActiveTextProvider();
+  const { data: usage } = useUsage();
 
   // Derived state
   const hasImageProvider = activeImageProvider?.is_available ?? false;
@@ -260,6 +261,14 @@ export function UploadPage() {
             >
               Create my design
             </Button>
+
+            {usage && usage.source === 'platform' && (
+              <p className="text-xs text-text-secondary text-center">
+                {usage.kill_switch
+                  ? 'Free designs are paused for today. Use your own key in Settings.'
+                  : `${Math.max(0, usage.limit_today - usage.used_today)} of ${usage.limit_today} free designs left today`}
+              </p>
+            )}
 
             <AnimatePresence>
               {!canSubmit && hasAllProviders && (

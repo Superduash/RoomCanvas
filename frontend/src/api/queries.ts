@@ -36,6 +36,24 @@ export function useUserStats(enabled = true) {
   });
 }
 
+export interface UsageStatus {
+  source: 'own_key' | 'platform';
+  used_today: number;
+  limit_today: number;
+  kill_switch: boolean;
+  resets_at: string;
+}
+
+export function useUsage(enabled = true) {
+  return useQuery({
+    queryKey: ['usage'],
+    queryFn: () => api.get<UsageStatus>('/usage'),
+    enabled,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
 export function useHealth() {
   return useQuery({
     queryKey: ['health'],

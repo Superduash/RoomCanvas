@@ -1,171 +1,264 @@
+import asyncio
+import base64
+import io
 import json
 import logging
+import re
+import time
+from dataclasses import dataclass
+
 from google import genai
 from google.genai import types
-import socket
-from google.genai import errors as genai_errors
+from PIL import Image
 
-from app.config import settings
-from app.ai.providers.base_provider import AnalysisProvider, GenerationProvider
-from app.utils.exceptions import AnalysisServiceError
-from app.ai.prompts.schemas import ANALYSIS_RESPONSE_SCHEMA
+from app.ai.models_registry import get_model_capabilities
 from app.ai.prompt_builder import get_analysis_prompt
+from app.ai.prompts.schemas import ANALYSIS_RESPONSE_SCHEMA
+from app.ai.providers.base_provider import AnalysisProvider, GenerationProvider
+from app.config import settings
+from app.utils.error_mapper import ProviderAppError, map_provider_error
 
 logger = logging.getLogger(__name__)
+
+SUPPORTED_ASPECT_RATIOS: list[tuple[str, float]] = [
+    ("1:1", 1.0),
+    ("1:4", 0.25),
+    ("1:8", 0.125),
+    ("2:3", 2 / 3),
+    ("3:2", 1.5),
+    ("3:4", 0.75),
+    ("4:1", 4.0),
+    ("4:3", 4 / 3),
+    ("4:5", 0.8),
+    ("5:4", 1.25),
+    ("8:1", 8.0),
+    ("9:16", 9 / 16),
+    ("16:9", 16 / 9),
+    ("21:9", 21 / 9),
+]
+
+# Remember unavailable models for 10 minutes
+_BAD_MODELS: dict[str, float] = {}
+_BAD_MODEL_TTL = 600.0
+
+
+def _is_model_cooled_down(model_id: str) -> bool:
+    ts = _BAD_MODELS.get(model_id)
+    if ts is None:
+        return False
+    if time.monotonic() - ts > _BAD_MODEL_TTL:
+        _BAD_MODELS.pop(model_id, None)
+        return False
+    return True
+
+
+def _mark_model_bad(model_id: str) -> None:
+    _BAD_MODELS[model_id] = time.monotonic()
+
+
+def closest_aspect_ratio(image_bytes: bytes) -> str:
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as img:
+            w, h = img.size
+            if h <= 0:
+                return "4:3"
+            ratio = w / h
+            return min(SUPPORTED_ASPECT_RATIOS, key=lambda item: abs(item[1] - ratio))[0]
+    except Exception:
+        return "4:3"
+
+
+def _extract_retry_delay_seconds(exc: Exception) -> float | None:
+    m = re.search(r"retry(?:delay| in)?\s*[:=]?\s*(\d+(?:\.\d+)?)\s*s", str(exc), re.IGNORECASE)
+    if m:
+        return min(20.0, float(m.group(1)))
+    return None
+
+
+@dataclass
+class GeneratedImage:
+    bytes: bytes
+    mime: str
+
 
 class GeminiProvider(AnalysisProvider, GenerationProvider):
     def __init__(self, api_key: str | None = None, model: str | None = None):
         self.api_key = api_key or settings.GEMINI_API_KEY
         if not self.api_key:
-            raise AnalysisServiceError("GEMINI_API_KEY is not configured and no user key provided.", 500)
+            raise ProviderAppError("NEEDS_KEY", "No Gemini API key configured.", False, "Missing GEMINI_API_KEY", 401)
         self.client = genai.Client(
             api_key=self.api_key,
             http_options=types.HttpOptions(timeout=settings.GEMINI_TIMEOUT_SECONDS * 1000),
         )
-        self.model_name = model or settings.GEMINI_TEXT_MODEL_DEFAULT
-        
-    async def generate(self, image_bytes: bytes, mime_type: str, prompt: str, seed: int = None) -> tuple[str, int]:
-        return await self._run_gemini_generation(image_bytes, mime_type, prompt, seed)
-        
-    async def refine(self, image_bytes: bytes, mime_type: str, instruction: str, seed: int = None) -> tuple[str, int]:
-        return await self._run_gemini_generation(image_bytes, mime_type, instruction, seed)
+        self.model_name = model or settings.GEMINI_SCAN_MODEL or settings.GEMINI_TEXT_MODEL_DEFAULT
+        self.model = self.model_name
 
-    async def _run_gemini_generation(self, image_bytes: bytes, mime_type: str, prompt: str, seed: int = None) -> tuple[str, int]:
-        import asyncio
-        import random
-        import base64
-        
-        if seed is None:
-            seed = random.randint(0, 2**32 - 1)
-            
-        image_part = types.Part.from_bytes(data=image_bytes, mime_type=mime_type)
-        
-        last_exc = None
-        for attempt in range(1, 4):
-            try:
-                response = await asyncio.to_thread(
-                    self.client.models.generate_content,
-                    model=self.model_name,
-                    contents=[image_part, prompt],
-                )
-                
-                # Extract image bytes or URL
-                img_data = None
-                img_mime = "image/jpeg"
-                if hasattr(response, 'candidates') and response.candidates:
-                    for part in response.candidates[0].content.parts:
-                        if hasattr(part, 'inline_data') and part.inline_data:
-                            img_data = part.inline_data.data
-                            img_mime = part.inline_data.mime_type
-                            break
-                        
-                if img_data:
-                    b64_img = base64.b64encode(img_data).decode('utf-8')
-                    return (f"data:{img_mime};base64,{b64_img}", seed)
-                else:
-                    if response.text and response.text.startswith('http'):
-                        return (response.text.strip(), seed)
-                    raise AnalysisServiceError("No image returned from Gemini", 500)
-                    
-            except Exception as e:
-                last_exc = e
-                if GeminiProvider._is_transient(e):
-                    if attempt < 3:
-                        wait_time = 2 ** attempt
-                        logger.warning(f"Gemini {self.model_name} failed on attempt {attempt}. Retrying in {wait_time}s... Error: {e}")
-                        await asyncio.sleep(wait_time)
+    def _candidate_models(self, kind: str) -> list[str]:
+        if kind == "image":
+            raw_fallbacks = [m.strip() for m in settings.GEMINI_IMAGE_FALLBACKS.split(",") if m.strip()]
+            primary = self.model_name or settings.GEMINI_IMAGE_MODEL
+        else:
+            raw_fallbacks = [m.strip() for m in settings.GEMINI_SCAN_FALLBACKS.split(",") if m.strip()]
+            primary = self.model_name or settings.GEMINI_SCAN_MODEL
+
+        ordered = [primary] + [m for m in raw_fallbacks if m != primary]
+        available = [m for m in ordered if not _is_model_cooled_down(m)]
+        return available or [primary]
+
+    async def edit(
+        self,
+        image_bytes: bytes,
+        mime: str,
+        prompt: str,
+        aspect_ratio: str | None = None,
+        extra_images: list[bytes] = (),
+    ) -> GeneratedImage:
+        ratio = aspect_ratio or closest_aspect_ratio(image_bytes)
+        models = self._candidate_models("image")
+        last_err: ProviderAppError | None = None
+
+        for model_id in models:
+            caps = get_model_capabilities("gemini", model_id, "image")
+            supports_size = bool(caps.get("image_size"))
+            max_extra = max(0, int(caps.get("max_input_images", 1)) - 1)
+            extra_parts = [
+                types.Part.from_bytes(data=b, mime_type="image/jpeg")
+                for b in list(extra_images)[:max_extra]
+            ]
+
+            current_prompt = prompt
+            for attempt in range(1, 4):
+                try:
+                    parts = [types.Part.from_bytes(data=image_bytes, mime_type=mime), *extra_parts, current_prompt]
+                    img_cfg_kwargs: dict = {"aspect_ratio": ratio}
+                    if supports_size and settings.GEMINI_IMAGE_SIZE in caps.get("image_size", []):
+                        img_cfg_kwargs["image_size"] = settings.GEMINI_IMAGE_SIZE
+
+                    cfg = types.GenerateContentConfig(
+                        response_modalities=["TEXT", "IMAGE"],
+                        image_config=types.ImageConfig(**img_cfg_kwargs),
+                    )
+                    resp = await asyncio.wait_for(
+                        self.client.aio.models.generate_content(
+                            model=model_id,
+                            contents=parts,
+                            config=cfg,
+                        ),
+                        timeout=settings.GEMINI_TIMEOUT_SECONDS,
+                    )
+
+                    block = getattr(getattr(resp, "prompt_feedback", None), "block_reason", None)
+                    if block:
+                        raise ProviderAppError("SAFETY_BLOCKED", "The AI wouldn't use this photo. Try a different one.", False, f"block_reason={block}", 400)
+
+                    for cand in (resp.candidates or []):
+                        content = getattr(cand, "content", None)
+                        for p in (getattr(content, "parts", None) or []):
+                            inline = getattr(p, "inline_data", None)
+                            if inline and getattr(inline, "data", None):
+                                self.model_name = model_id
+                                self.model = model_id
+                                return GeneratedImage(
+                                    bytes=inline.data,
+                                    mime=inline.mime_type or "image/jpeg",
+                                )
+
+                    # No image returned -> retry once with a direct, simpler prompt
+                    if attempt == 1:
+                        logger.warning(f"Gemini {model_id} returned text only; retrying once with simpler prompt.")
+                        current_prompt = (
+                            f"{prompt}\n\nEdit the provided room photo directly and return the edited image. "
+                            "Do not change any walls, windows, or doors."
+                        )
                         continue
-                    else:
-                        logger.error(f"Gemini {self.model_name} failed after 3 attempts with transient error: {e}")
-                        # Fall through to the error handler below so we don't swallow the real error
-                
-                # If we get here, it's either a non-transient error, or we exhausted our 3 retries
-                err_msg = str(e)
-                status_code = 500
-                if isinstance(e, genai_errors.APIError):
-                    err_msg = f"Raw Response: {e.message}"
-                    logger.error(f"Gemini HTTP Error: {e.code} - {e.message}")
-                    if e.code == 404:
-                        err_msg = f"Model {self.model_name} is invalid, deprecated, or not accessible. {err_msg}"
-                        status_code = 400
-                    elif e.code == 429:
-                        err_msg = f"AI provider rate limit reached. {err_msg}"
-                        status_code = 429
-                    elif e.code in (401, 403):
-                        err_msg = f"Invalid API key or quota exceeded. {err_msg}"
-                        status_code = 401
-                else:
-                    logger.error(f"Gemini generation hard failed on {self.model_name}: {e}")
-                    
-                raise AnalysisServiceError(err_msg, status_code)
-                    
-        raise AnalysisServiceError(f"Gemini request failed: {str(last_exc)}", 500)
+                    raise ProviderAppError("NO_IMAGE", "The AI answered with text but no picture. Try again.", True, "Empty image parts", 502)
 
-    @staticmethod
-    def _is_transient(exc: Exception) -> bool:
-        if isinstance(exc, (socket.gaierror, TimeoutError, ConnectionError)):
-            return True
-        exc_str = str(exc).lower()
-        if "timed out" in exc_str or "timeout" in exc_str or "503" in exc_str or "unavailable" in exc_str:
-            return True
-        if isinstance(exc, genai_errors.APIError):
-            if hasattr(exc, 'code'):
-                if exc.code >= 500 or exc.code == 429:
-                    return True
-        return False
+                except Exception as exc:
+                    mapped = map_provider_error(exc, "gemini", model_id, "image")
+                    last_err = mapped
+                    if mapped.code == "MODEL_UNAVAILABLE":
+                        logger.warning(f"Model {model_id} unavailable; cooling down 10m and trying fallback.")
+                        _mark_model_bad(model_id)
+                        break
+                    if not mapped.can_retry or attempt >= 3:
+                        raise mapped
+                    delay = _extract_retry_delay_seconds(exc) or min(20.0, float(2 ** attempt))
+                    logger.warning(f"Gemini {model_id} attempt {attempt} failed ({mapped.code}); retrying in {delay:.1f}s")
+                    await asyncio.sleep(delay)
+
+        raise last_err or ProviderAppError("UNKNOWN", "Something went wrong on our side. Try again.", True, "Exhausted models", 500)
+
+    async def generate(self, image_bytes: bytes, mime_type: str, prompt: str, seed: int = None) -> tuple[str, int | None]:
+        result = await self.edit(image_bytes, mime_type, prompt)
+        b64 = base64.b64encode(result.bytes).decode("utf-8")
+        return (f"data:{result.mime};base64,{b64}", None)
+
+    async def refine(self, image_bytes: bytes, mime_type: str, instruction: str, seed: int = None) -> tuple[str, int | None]:
+        result = await self.edit(image_bytes, mime_type, instruction)
+        b64 = base64.b64encode(result.bytes).decode("utf-8")
+        return (f"data:{result.mime};base64,{b64}", None)
+
+    async def generate_json(
+        self,
+        image_bytes: bytes,
+        mime_type: str,
+        prompt: str,
+        schema=None,
+        timeout_seconds: int = 12,
+    ) -> dict:
+        models = self._candidate_models("text")
+        last_err: ProviderAppError | None = None
+
+        for model_id in models:
+            for attempt in range(1, 3):
+                try:
+                    image_part = types.Part.from_bytes(data=image_bytes, mime_type=mime_type)
+                    cfg_kwargs: dict = {
+                        "response_mime_type": "application/json",
+                        "temperature": 0.2,
+                    }
+                    if schema is not None:
+                        cfg_kwargs["response_schema"] = schema
+                    cfg = types.GenerateContentConfig(**cfg_kwargs)
+
+                    resp = await asyncio.wait_for(
+                        self.client.aio.models.generate_content(
+                            model=model_id,
+                            contents=[image_part, prompt],
+                            config=cfg,
+                        ),
+                        timeout=timeout_seconds,
+                    )
+                    parsed = getattr(resp, "parsed", None)
+                    if parsed is not None:
+                        if hasattr(parsed, "model_dump"):
+                            return parsed.model_dump()
+                        if isinstance(parsed, dict):
+                            return parsed
+
+                    text = getattr(resp, "text", None)
+                    if not text:
+                        raise ValueError("Empty JSON response from Gemini")
+                    return json.loads(text)
+                except Exception as exc:
+                    mapped = map_provider_error(exc, "gemini", model_id, "text")
+                    last_err = mapped
+                    if mapped.code == "MODEL_UNAVAILABLE":
+                        _mark_model_bad(model_id)
+                        break
+                    if not mapped.can_retry and not isinstance(exc, (json.JSONDecodeError, ValueError)):
+                        raise mapped
+                    if attempt < 2:
+                        await asyncio.sleep(1.0)
+
+        raise last_err or ProviderAppError("UNKNOWN", "Could not analyze image.", True, "Exhausted scan models", 500)
 
     async def analyze_room(self, image_bytes: bytes, mime_type: str, style_hint: str) -> dict:
-        import asyncio
         prompt = get_analysis_prompt(style_hint)
-        image_part = types.Part.from_bytes(data=image_bytes, mime_type=mime_type)
-        config = types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=ANALYSIS_RESPONSE_SCHEMA,
-            temperature=0.2,
+        return await self.generate_json(
+            image_bytes,
+            mime_type,
+            prompt,
+            schema=ANALYSIS_RESPONSE_SCHEMA,
+            timeout_seconds=30,
         )
-
-        last_exc = None
-        for attempt in range(1, 4):
-            try:
-                response = await asyncio.to_thread(
-                    self.client.models.generate_content,
-                    model=self.model_name,
-                    contents=[image_part, prompt],
-                    config=config,
-                )
-                if not response.text:
-                    raise AnalysisServiceError("Empty response from Gemini", 500)
-                return json.loads(response.text)
-            except Exception as e:
-                last_exc = e
-                if GeminiProvider._is_transient(e):
-                    if attempt < 3:
-                        wait_time = 2 ** attempt
-                        logger.warning(f"Gemini {self.model_name} failed on attempt {attempt}. Retrying in {wait_time}s... Error: {e}")
-                        await asyncio.sleep(wait_time)
-                        continue
-                    else:
-                        logger.error(f"Gemini {self.model_name} failed after 3 attempts with transient error: {e}")
-                        # Fall through to the error handler below so we don't swallow the real error
-                
-                # Parse user-friendly error
-                err_msg = str(e)
-                status_code = 500
-                if isinstance(e, genai_errors.APIError):
-                    err_msg = f"Raw Response: {e.message}"
-                    logger.error(f"Gemini HTTP Error: {e.code} - {e.message}")
-                    if e.code == 404:
-                        err_msg = f"Model {self.model_name} is invalid, deprecated, or not accessible. {err_msg}"
-                        status_code = 400
-                    elif e.code == 429:
-                        err_msg = f"AI provider rate limit reached. {err_msg}"
-                        status_code = 429
-                    elif e.code in (401, 403):
-                        err_msg = f"Invalid API key or quota exceeded. {err_msg}"
-                        status_code = 401
-                else:
-                    logger.error(f"Gemini analysis hard failed on {self.model_name}: {e}")
-                    
-                raise AnalysisServiceError(err_msg, status_code)
-                    
-        raise AnalysisServiceError(f"Gemini request failed: {str(last_exc)}", 500)

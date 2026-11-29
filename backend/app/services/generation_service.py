@@ -1,20 +1,61 @@
 """
-generation_service.py — Orchestrates Replicate generation from an analysis.
+generation_service.py — Orchestrates room analysis, v2 prompt building, image generation,
+showcase mode, stage tracking, and derivative storage.
 """
-import time
+from datetime import datetime, timezone
 import json
 import logging
+from pathlib import Path
+import time
+
 from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from app.ai.prompts.builder import build_design_prompt
+from app.ai.prompts.options import DesignOptions, from_legacy_customization
+from app.ai.providers.provider_registry import get_image_provider, get_text_provider
+from app.cache import invalidate_history_cache
+from app.cache.redis_cache import cached_json_async
+from app.config import settings
 from app.database.models import Generation
 from app.database.session import engine
-from app.ai.providers.provider_registry import get_image_provider
-from app.ai.prompt_builder import build_generation_prompt
 from app.repositories.generation_repository import GenerationRepository
 from app.services.storage_service import StorageService
+from app.services.usage_service import PLATFORM_SEMAPHORE, record_platform_success
+from app.utils.error_mapper import ProviderAppError, map_provider_error
 from app.utils.exceptions import InferenceServiceError
 from app.utils.image_utils import resize_for_upload
 
 logger = logging.getLogger(__name__)
+
+SHOWCASE_DIR = Path(__file__).resolve().parent.parent.parent / "showcase"
+
+
+async def _set_stage(session, generation: Generation, stage: str) -> None:
+    generation.stage = stage
+    generation.stage_started_at = datetime.now(timezone.utc)
+    await session.commit()
+
+
+async def _is_cancelled(session, generation_id: int) -> bool:
+    await session.expire_all()
+    fresh = await session.get(Generation, generation_id)
+    return bool(fresh and fresh.status == "cancelled")
+
+
+def _find_showcase_file(image_hash: str | None, style: str) -> Path | None:
+    manifest_path = SHOWCASE_DIR / "manifest.json"
+    if not manifest_path.exists() or not image_hash:
+        return None
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        sample_name = manifest.get("hashes", {}).get(image_hash)
+        if not sample_name:
+            return None
+        candidate = SHOWCASE_DIR / sample_name / f"{style}.jpg"
+        return candidate if candidate.exists() else None
+    except Exception:
+        return None
+
 
 class GenerationService:
     def __init__(self, repository: GenerationRepository):
@@ -26,7 +67,8 @@ class GenerationService:
         force_new: bool = False,
         customization=None,
         user_id: int = None,
-        instruction: str = None
+        instruction: str = None,
+        options: DesignOptions | None = None,
     ) -> Generation:
         generation = await self.repository.get_by_id(analysis_id)
         if not generation:
@@ -37,43 +79,60 @@ class GenerationService:
             return generation
 
         effective_style = generation.style
-        if customization and getattr(customization, 'style_override', None):
+        if options and options.style_id:
+            effective_style = options.style_id
+        elif customization and getattr(customization, "style_override", None):
             effective_style = customization.style_override
 
+        clean_opts = options.validate_and_clean() if options else from_legacy_customization(customization, effective_style)
+        opts_json = clean_opts.model_dump_json()
+
         if generation.status == "completed" and force_new:
-            # Prevent duplicate requests: check if a pending child already exists
             children = await self.repository.get_children(generation.id)
             pending_child = next((c for c in children if c.status in ("pending", "analyzed")), None)
             if pending_child:
-                logger.info(f"Generation id={analysis_id} already has a pending child ({pending_child.id}) — returning it to prevent duplicates")
                 return pending_child
 
+            root_id = generation.root_id or generation.id
             new_generation = await self.repository.create_generation({
                 "original_image_path": generation.original_image_path,
+                "original_width": generation.original_width,
+                "original_height": generation.original_height,
+                "image_hash": generation.image_hash,
                 "style": effective_style,
                 "redesign_prompt": generation.redesign_prompt,
-                "prompt_version": generation.prompt_version,
+                "options_json": opts_json,
+                "prompt_version": "design-v2",
                 "analysis_json": generation.analysis_json,
+                "scan_json": generation.scan_json,
                 "provider": generation.provider,
                 "provider_version": generation.provider_version,
                 "model_used": generation.model_used,
                 "model_version": generation.model_version,
                 "status": "pending",
+                "stage": "queued",
+                "stage_started_at": datetime.now(timezone.utc),
                 "processing_time_sec": 0.0,
                 "user_id": user_id if user_id is not None else generation.user_id,
                 "parent_generation_id": generation.id if generation.parent_generation_id is None else generation.parent_generation_id,
+                "root_id": root_id,
+                "take": (generation.take or 1) + 1,
             })
             return new_generation
 
         if effective_style != generation.style:
             generation.style = effective_style
-            await self.repository.db.commit()
-            
+        generation.options_json = opts_json
+        generation.root_id = generation.root_id or generation.id
+        generation.stage = "queued"
+        generation.stage_started_at = datetime.now(timezone.utc)
+        await self.repository.db.commit()
+
         updated_gen = await self.repository.update_status(generation.id, "pending")
         return updated_gen
 
     async def run_generation_task(self, generation_id: int, customization=None, is_regenerate=False, instruction=None):
-        """Runs the Replicate task in the background and updates the DB."""
+        """Runs room scan, v2 prompt building, image generation, and normalization in background."""
         t0 = time.perf_counter()
         session_factory = async_sessionmaker(engine, expire_on_commit=False)
         async with session_factory() as session:
@@ -84,143 +143,170 @@ class GenerationService:
                 return
 
             try:
-                # 0. Early Provider Check (Fail fast before consuming text tokens)
-                image_provider = await get_image_provider(session, generation.user_id)
-                current_img_prov = getattr(image_provider, '__class__', type(image_provider)).__name__.replace('Provider', '').lower()
+                if await _is_cancelled(session, generation.id):
+                    return
 
-                # 1. Prepare image
+                await _set_stage(session, generation, "uploading")
+
+                # 1. Load image & compute dimensions
                 image = await StorageService.download_image_as_pil(generation.original_image_path)
                 image_bytes = resize_for_upload(image)
-                t1 = time.perf_counter()
-                logger.info(f"Generation id={generation.id}: image prep took {t1-t0:.1f}s")
+                orig_w, orig_h = image.size
+                if not generation.original_width:
+                    generation.original_width = orig_w
+                    generation.original_height = orig_h
 
-                effective_style = customization.style_override if (customization and getattr(customization, 'style_override', None)) else generation.style
+                effective_style = generation.style
+                if generation.options_json:
+                    try:
+                        opts = DesignOptions(**json.loads(generation.options_json)).validate_and_clean()
+                    except Exception:
+                        opts = from_legacy_customization(customization, effective_style)
+                else:
+                    opts = from_legacy_customization(customization, effective_style)
 
-                # 2. Deferred Text Analysis
+                # Showcase mode check (FT-06)
+                showcase_file = _find_showcase_file(generation.image_hash, effective_style)
+                if showcase_file and settings.SHOWCASE_MODE:
+                    await _set_stage(session, generation, "designing")
+                    import asyncio
+                    await asyncio.sleep(2)
+                    await _set_stage(session, generation, "saving")
+                    raw_showcase = showcase_file.read_bytes()
+                    saved_files = await StorageService.save_result_with_derivatives(
+                        raw_showcase, prefix="generated", target_width=orig_w, target_height=orig_h
+                    )
+                    await repo.add_variations(generation.id, [{**saved_files, "seed": None}])
+                    generation.provider = "showcase"
+                    generation.model_used = "showcase-sample"
+                    generation.change_summary = f"Sample design (pre-made) · {effective_style}"
+                    generation.processing_time_sec = round(time.perf_counter() - t0, 2)
+                    await _set_stage(session, generation, "done")
+                    await repo.update_status(generation.id, "completed")
+                    return
+
+                # 2. Provider resolution (BYOK -> Platform -> NEEDS_KEY)
+                image_provider, is_platform = await get_image_provider(session, generation.user_id)
+                current_img_prov = image_provider.__class__.__name__.replace("Provider", "").lower()
+
+                # 3. Room scan (cached by image_hash only — BE-14)
+                await _set_stage(session, generation, "scanning")
+                if await _is_cancelled(session, generation.id):
+                    return
+
                 analysis_data = {}
                 if generation.analysis_json:
                     try:
                         analysis_data = json.loads(generation.analysis_json)
                     except Exception:
                         pass
-                
+
                 if not analysis_data:
-                    logger.info(f"Generation id={generation.id}: executing deferred text analysis...")
-                    from app.ai.providers.provider_registry import get_text_provider
-                    from app.services.analysis_service import compute_budget_summary
-                    from app.cache.redis_cache import cached_json_async
-                    
                     async def fetch_analysis():
                         text_provider = await get_text_provider(session, generation.user_id)
-                        
-                        provider_name = getattr(text_provider, '__class__', type(text_provider)).__name__
-                        model_name = getattr(text_provider, 'model_name', getattr(text_provider, 'model', 'unknown'))
-                        logger.info(
-                            "Using provider=%s model=%s for deferred analysis",
-                            provider_name,
-                            model_name,
-                        )
-                        
                         res = await text_provider.analyze_room(image_bytes, "image/jpeg", effective_style)
+                        from app.services.analysis_service import compute_budget_summary
                         all_objects = res.get("movable_objects", []) + res.get("built_in_objects", [])
                         res["budget_summary"] = compute_budget_summary(all_objects)
                         res.pop("estimated_budget_range", None)
                         return res
-                    
-                    # We can use the image hash if it exists, otherwise generate one
+
                     image_hash = generation.image_hash
                     if not image_hash:
                         import hashlib
-                        h = hashlib.sha256()
-                        h.update(image_bytes)
-                        image_hash = h.hexdigest()
-                        
-                    cache_key = f"analysis:{image_hash}:{effective_style}"
-                    analysis_data = await cached_json_async(cache_key, 7200, fetch_analysis)
-                    
-                    # Update DB with generated analysis
-                    generation.analysis_json = json.dumps(analysis_data)
-                    generation.redesign_prompt = analysis_data.get("redesign_prompt", "")
-                    generation.image_hash = image_hash
-                    await session.commit()
+                        image_hash = hashlib.sha256(image_bytes).hexdigest()
+                        generation.image_hash = image_hash
 
-                # 3. Build prompt
-                final_prompt = build_generation_prompt(
-                    generation.redesign_prompt, 
-                    analysis_data, 
-                    customization, 
-                    is_regenerate, 
-                    effective_style,
-                    instruction
+                    try:
+                        analysis_data = await cached_json_async(f"analysis:{image_hash}:scan-v2", 7200, fetch_analysis)
+                        generation.analysis_json = json.dumps(analysis_data)
+                        generation.scan_json = json.dumps(analysis_data)
+                        generation.room_type_detected = analysis_data.get("room_type") or generation.room_type_detected
+                        await session.commit()
+                    except Exception as scan_err:
+                        logger.warning(f"Generation id={generation.id}: scan failed non-fatally: {scan_err}")
+
+                # 4. Build budgeted v2 prompt (PR-02)
+                built = build_design_prompt(
+                    provider=current_img_prov,
+                    opts=opts,
+                    style_id=effective_style,
+                    scan=analysis_data or None,
+                    take=generation.take or 1,
                 )
+                generation.prompt_text = built.text
+                generation.prompt_version = built.version
+                generation.prompt_report_json = json.dumps({"applied": built.applied, "dropped": built.dropped, "words": built.words})
+                await session.commit()
 
-                # 4. Call Image Generation Provider
                 logger.info(
                     f"Generation id={generation.id} starting. "
-                    f"Image: '{generation.original_image_path}' ({len(image_bytes)} bytes). "
-                    f"Prompt length: {len(final_prompt)} chars."
+                    f"Provider={current_img_prov} platform={is_platform} words={built.words} "
+                    f"applied={len(built.applied)} dropped={len(built.dropped)}"
                 )
-                logger.debug(f"Generation id={generation.id} prompt: '{final_prompt}'")
-                logger.info(f"Background task: calling {current_img_prov} for Generation id={generation.id}…")
-                
-                try:
-                    output_url, seed_used = await image_provider.generate(
-                        image_bytes=image_bytes,
-                        mime_type="image/jpeg",
-                        prompt=final_prompt,
-                    )
-                except Exception as e:
-                    elapsed = time.perf_counter() - t1
-                    logger.error(f"Generation id={generation.id} failed after {elapsed:.1f} seconds: {e}")
-                    status_code = getattr(e, 'status_code', getattr(e, 'status', 500))
-                    error_type = type(e).__name__
-                    model_used = getattr(image_provider, 'model', getattr(image_provider, 'model_name', "unknown"))
-                    error_msg = f"Provider: {current_img_prov} | Model: {model_used} | Status: {status_code} | Elapsed: {elapsed:.1f}s | Error: {error_type} - {str(e)}"
-                    raise Exception(error_msg)
-                t2 = time.perf_counter()
-                logger.info(f"Generation id={generation.id}: replicate call took {t2-t1:.1f}s")
+                logger.debug(f"Generation id={generation.id} prompt: '{built.text}'")
 
-                # 4. Download, normalize & save result with derivatives
-                orig_w, orig_h = image.size
+                if await _is_cancelled(session, generation.id):
+                    return
+
+                # 5. Call image generation provider
+                await _set_stage(session, generation, "designing")
+                t1 = time.perf_counter()
+                try:
+                    if is_platform:
+                        async with PLATFORM_SEMAPHORE:
+                            output_url, seed_used = await image_provider.generate(
+                                image_bytes=image_bytes, mime_type="image/jpeg", prompt=built.text
+                            )
+                    else:
+                        output_url, seed_used = await image_provider.generate(
+                            image_bytes=image_bytes, mime_type="image/jpeg", prompt=built.text
+                        )
+                except Exception as e:
+                    raise map_provider_error(
+                        e, current_img_prov, getattr(image_provider, "model", ""), "image"
+                    )
+
+                # External provider call cannot be aborted mid-flight; if cancelled meanwhile, discard without counting cap
+                if await _is_cancelled(session, generation.id):
+                    logger.info(f"Generation id={generation.id} was cancelled mid-flight; discarding output.")
+                    return
+
+                if is_platform and generation.user_id:
+                    record_platform_success(generation.user_id)
+
+                t2 = time.perf_counter()
+
+                # 6. Normalize & save result + WebP derivatives (IM-02 / IM-03)
+                await _set_stage(session, generation, "saving")
                 raw_result_bytes = await StorageService.download_bytes(output_url)
                 saved_files = await StorageService.save_result_with_derivatives(
-                    raw_result_bytes,
-                    prefix="generated",
-                    target_width=orig_w,
-                    target_height=orig_h,
+                    raw_result_bytes, prefix="generated", target_width=orig_w, target_height=orig_h
                 )
-                t3 = time.perf_counter()
-                logger.info(f"Generation id={generation.id}: result normalize+upload took {t3-t2:.1f}s")
-
-                # 5. Persist variation
                 await repo.add_variations(generation.id, [{**saved_files, "seed": seed_used}])
 
-                # 6. Back-fill room_type_detected from analysis_json if not already set
-                if not generation.room_type_detected and generation.analysis_json:
-                    try:
-                        analysis_data = json.loads(generation.analysis_json)
-                        generation.room_type_detected = analysis_data.get("room_type") or "Room"
-                    except Exception:
-                        generation.room_type_detected = "Room"
-
-                # 7. Commit processing time + mark complete
+                # 7. Finalize
                 elapsed = round(time.perf_counter() - t0, 2)
                 generation.processing_time_sec = elapsed
-                generation.provider = image_provider.__class__.__name__.replace('Provider', '').lower()
-                generation.provider_version = getattr(image_provider, 'provider_version', "v1")
-                generation.model_used = getattr(image_provider, 'model', "unknown")
+                generation.provider = current_img_prov
+                generation.provider_version = getattr(image_provider, "provider_version", "v2")
+                generation.model_used = getattr(image_provider, "model", "unknown")
                 generation.model_version = "latest"
-                
-                # Critical: commit the Variation row first
-                await session.commit()
-                await session.refresh(generation)
-                
-                # Then update status to completed and commit again
+                await _set_stage(session, generation, "done")
                 await repo.update_status(generation.id, "completed")
-                
-                # Only after both commits are done, log completion (SSE polls will see the completed status)
-                logger.info(f"Background task: Generation id={generation.id} done ({elapsed}s)")
+                logger.info(
+                    f"Generation id={generation.id} completed user={generation.user_id} "
+                    f"model={generation.model_used} elapsed={elapsed}s gen_s={t2-t1:.1f}s"
+                )
 
             except Exception as e:
-                logger.error(f"Background task: Generation id={generation.id} failed: {e}", exc_info=True)
-                await repo.set_error(generation.id, str(e))
+                mapped = map_provider_error(e, "gemini", "", "image") if not isinstance(e, ProviderAppError) else e
+                logger.error(f"Generation id={generation_id} failed [{mapped.code}]: {mapped.detail}")
+                generation.status = "failed"
+                generation.error_code = mapped.code
+                generation.error_message = mapped.user_message
+                generation.error_detail = mapped.detail
+                generation.error = mapped.user_message
+                await session.commit()
+            finally:
+                invalidate_history_cache(generation.user_id)

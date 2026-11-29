@@ -144,3 +144,79 @@ async def delete_key(
     if not deleted:
         raise HTTPException(status_code=404, detail="Key not found")
     return {"message": "Key deleted"}
+
+
+class KeyTestRequest(BaseModel):
+    provider: str = "gemini"
+    mode: str = "text"  # "text" (free) or "image" (paid sample check)
+
+
+@router.post("/test")
+async def test_saved_key(
+    req: KeyTestRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from datetime import datetime, timezone
+    from sqlalchemy import select
+    from app.database.models import UserApiKeys
+    from app.utils.error_mapper import map_provider_error
+
+    key_service = KeyService(db, user.id)
+    api_key, text_model, image_model = await key_service.get_user_key(req.provider)
+    if not api_key:
+        raise HTTPException(status_code=404, detail="No key saved for this provider.")
+
+    row = (
+        await db.execute(
+            select(UserApiKeys).where(UserApiKeys.user_id == user.id, UserApiKeys.provider == req.provider)
+        )
+    ).scalar_one_or_none()
+
+    now = datetime.now(timezone.utc)
+    if req.mode == "text":
+        try:
+            await validate_api_key(req.provider, api_key, text_model)
+            if row:
+                row.text_ok = True
+                row.tested_at = now
+                await db.commit()
+            return {"provider": req.provider, "text_ok": True, "tested_at": now.isoformat()}
+        except Exception as exc:
+            if row:
+                row.text_ok = False
+                row.tested_at = now
+                await db.commit()
+            return {"provider": req.provider, "text_ok": False, "error": str(exc)}
+
+    # Explicit paid image test on tiny 256x256 neutral sample
+    if req.provider != "gemini":
+        raise HTTPException(status_code=400, detail="Image test is only supported for Gemini keys.")
+
+    try:
+        import io
+        from PIL import Image
+        from app.ai.providers.gemini_provider import GeminiProvider
+
+        img = Image.new("RGB", (256, 256), color=(230, 225, 215))
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=80)
+        provider = GeminiProvider(api_key=api_key, model=image_model)
+        await provider.edit(buf.getvalue(), "image/jpeg", "Add a small potted plant in the corner. Do not change any other elements.", aspect_ratio="1:1")
+        if row:
+            row.image_ok = True
+            row.tested_at = now
+            await db.commit()
+        return {"provider": req.provider, "image_ok": True, "tested_at": now.isoformat()}
+    except Exception as exc:
+        mapped = map_provider_error(exc, "gemini", image_model or "", "image")
+        if row:
+            row.image_ok = False
+            row.tested_at = now
+            await db.commit()
+        return {
+            "provider": req.provider,
+            "image_ok": False,
+            "error_code": mapped.code,
+            "error": mapped.user_message,
+        }

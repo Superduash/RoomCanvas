@@ -44,7 +44,11 @@ export function getFriendlyApiError(err: any, defaultMessage: string = 'An unexp
 export type GenerationErrorCode =
   | 'RATE_LIMIT'
   | 'NO_CREDIT'
+  | 'IMAGE_NEEDS_BILLING'
   | 'KEY_INVALID'
+  | 'NEEDS_KEY'
+  | 'MODEL_UNAVAILABLE'
+  | 'NO_IMAGE'
   | 'TIMEOUT'
   | 'SAFETY_BLOCKED'
   | 'BAD_IMAGE'
@@ -65,11 +69,14 @@ export function getGenerationErrorInfo(
   let code = (errorCode?.toUpperCase() as GenerationErrorCode | undefined) || undefined;
 
   if (!code || ![
-    'RATE_LIMIT', 'NO_CREDIT', 'KEY_INVALID', 'TIMEOUT',
-    'SAFETY_BLOCKED', 'BAD_IMAGE', 'PROVIDER_DOWN', 'APP_LIMIT', 'UNKNOWN'
+    'RATE_LIMIT', 'NO_CREDIT', 'IMAGE_NEEDS_BILLING', 'KEY_INVALID', 'NEEDS_KEY',
+    'MODEL_UNAVAILABLE', 'NO_IMAGE', 'TIMEOUT', 'SAFETY_BLOCKED', 'BAD_IMAGE',
+    'PROVIDER_DOWN', 'APP_LIMIT', 'UNKNOWN'
   ].includes(code)) {
     const raw = (error || '').toLowerCase();
-    if (raw.includes('429') || raw.includes('rate') || raw.includes('quota') || raw.includes('resource_exhausted')) {
+    if (raw.includes('free plan') || raw.includes('billing') && raw.includes('gemini')) {
+      code = 'IMAGE_NEEDS_BILLING';
+    } else if (raw.includes('429') || raw.includes('rate') || raw.includes('quota') || raw.includes('resource_exhausted')) {
       code = 'RATE_LIMIT';
     } else if (raw.includes('402') || raw.includes('insufficient credit') || raw.includes('billing')) {
       code = 'NO_CREDIT';
@@ -89,6 +96,22 @@ export function getGenerationErrorInfo(
   }
 
   switch (code) {
+    case 'IMAGE_NEEDS_BILLING':
+      return {
+        code,
+        message: "Your Gemini key is on the free plan, and free keys can't make pictures. Turn on billing in Google AI Studio, or try a sample room.",
+        fix: { label: 'Open Settings', to: '/settings#api-keys' },
+      };
+    case 'NEEDS_KEY':
+      return {
+        code,
+        message: 'No AI key is set up yet. Add your Gemini key in Settings to design your own room.',
+        fix: { label: 'Add API Key', to: '/settings#api-keys' },
+      };
+    case 'MODEL_UNAVAILABLE':
+      return { code, message: "The AI model we tried isn't available right now. Please try again." };
+    case 'NO_IMAGE':
+      return { code, message: 'The AI answered with text but no picture. Try again.' };
     case 'RATE_LIMIT':
       return { code, message: "The AI service is busy, or you've used its free limit. Wait a minute and try again." };
     case 'NO_CREDIT':
@@ -112,7 +135,11 @@ export function getGenerationErrorInfo(
     case 'PROVIDER_DOWN':
       return { code, message: "The AI service isn't answering right now. Try again in a few minutes." };
     case 'APP_LIMIT':
-      return { code, message: "You've reached the hourly limit in RoomCanvas. Try again in a few minutes." };
+      return {
+        code,
+        message: "You've reached the daily limit in RoomCanvas. Use your own key in Settings or try again tomorrow.",
+        fix: { label: 'Use your own key', to: '/settings#api-keys' },
+      };
     default:
       return { code: 'UNKNOWN', message: 'Something went wrong on our side. Try again.' };
   }

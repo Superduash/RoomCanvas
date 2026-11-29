@@ -12,14 +12,15 @@ export function usePollGeneration(id: number | null, onComplete?: (gen: Generati
     // Progressive backoff: start at 2s, max out at 10s
     refetchInterval: (q) => {
       const data = q.state.data;
-      if (data && (data.status === 'completed' || data.status === 'failed' || data.status === 'failed_analysis')) {
-        return false; // stop polling
+      if (data && (data.status === 'completed' || data.status === 'failed' || data.status === 'failed_analysis' || (data.status as string) === 'cancelled')) {
+        return false;
       }
-      
-      const failCount = q.state.dataUpdateCount;
-      if (failCount < 5) return 2000;
-      if (failCount < 15) return 5000;
-      return 10000;
+
+      const pollCount = q.state.dataUpdateCount;
+      // 1.5s for first ~20s (13 polls), then 3s up to ~60s, then 6s
+      if (pollCount < 13) return 1500;
+      if (pollCount < 26) return 3000;
+      return 6000;
     },
     // Don't kill the polling if the window loses focus
     refetchOnWindowFocus: false, 

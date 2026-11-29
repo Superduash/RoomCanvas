@@ -17,6 +17,8 @@ export function ApiKeysSection() {
   const deleteKey = useDeleteUserKey();
 
   const [savingSettings, setSavingSettings] = useState(false);
+  const [testingImageKey, setTestingImageKey] = useState(false);
+  const [imageTestStatus, setImageTestStatus] = useState<{ ok: boolean; msg: string } | null>(null);
 
   type ModelDef = {
     id: string;
@@ -81,23 +83,49 @@ export function ApiKeysSection() {
     fetchModels();
   }, []);
 
+  const handleTestImageKey = async () => {
+    setTestingImageKey(true);
+    setImageTestStatus(null);
+    try {
+      const res = await api.post<{ image_ok: boolean; error?: string }>('/settings/keys/test', {
+        provider: 'gemini',
+        mode: 'image',
+      });
+      if (res.image_ok) {
+        setImageTestStatus({ ok: true, msg: 'Makes pictures: ✓ working' });
+        toast.success('Gemini image generation works!');
+      } else {
+        setImageTestStatus({ ok: false, msg: `Makes pictures: ✗ ${res.error || 'needs billing'}` });
+        toast.error(res.error || 'Image test failed');
+      }
+    } catch (err) {
+      toast.error(getFriendlyApiError(err, 'Could not test image key.'));
+    } finally {
+      setTestingImageKey(false);
+    }
+  };
+
   const providers: Record<string, { name: string; textModels?: ModelDef[]; imageModels?: ModelDef[]; desc: string }> = {
     gemini: {
       name: 'Gemini',
       textModels:  supportedModels.gemini?.text  || [],
       imageModels: supportedModels.gemini?.image || [],
-      desc: 'Text analysis + image generation via Google AI Studio.',
+      desc: 'Reads your room (free) + makes new pictures (paid tier).',
     },
     replicate: {
       name: 'Replicate',
       imageModels: supportedModels.replicate?.image || [],
-      desc: 'Advanced diffusion models for high-quality image generation.',
+      desc: 'Optional image models on a pay-per-image Replicate account.',
     },
-    groq: {
-      name: 'Groq',
-      textModels: supportedModels.groq?.text || [],
-      desc: 'Ultra-fast inference. Free tier available with generous rate limits.',
-    },
+    ...(supportedModels.groq?.text?.length
+      ? {
+          groq: {
+            name: 'Groq',
+            textModels: supportedModels.groq.text,
+            desc: 'Fast room-reading model.',
+          },
+        }
+      : {}),
   };
 
   useEffect(() => {
@@ -214,7 +242,7 @@ export function ApiKeysSection() {
               >
                 <SelectItem value="">Select a provider…</SelectItem>
                 <SelectItem value="gemini">Gemini</SelectItem>
-                <SelectItem value="groq">Groq</SelectItem>
+                {(supportedModels.groq?.text?.length ?? 0) > 0 && <SelectItem value="groq">Groq</SelectItem>}
               </Select>
               {profile.active_text_provider && (
                 <button
@@ -271,7 +299,28 @@ export function ApiKeysSection() {
 
       {/* ── Per-Provider Key & Model Config ──────────────────────────────── */}
       <div className="flex flex-col gap-4">
-        <h4 className="text-sm font-medium text-text-primary">Provider Keys &amp; Models</h4>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-sm font-medium text-text-primary">Provider Keys &amp; Models</h4>
+          {isConfigured('gemini') && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="xs"
+              loading={testingImageKey}
+              onClick={handleTestImageKey}
+            >
+              Test making a picture (~4¢)
+            </Button>
+          )}
+        </div>
+        {imageTestStatus && (
+          <p className={`text-xs ${imageTestStatus.ok ? 'text-success' : 'text-danger'}`}>
+            {imageTestStatus.msg}
+          </p>
+        )}
+        <p className="text-xs text-text-secondary leading-relaxed">
+          If you use a free Gemini key, Google may use your photos to improve its products. A key with billing turned on doesn&apos;t.
+        </p>
 
         {Object.entries(providers).map(([prov, config]) => {
           const configured = isConfigured(prov);

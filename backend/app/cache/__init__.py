@@ -35,23 +35,23 @@ def get_cached_config(max_upload_mb: int) -> dict:
             "max_upload_mb": max_upload_mb,
             "allowed_types": ["image/jpeg", "image/png", "image/webp"],
             "features": {
-                "generation_stages": False,
-                "generation_cancel": False,
-                "public_share": False,
-                "key_test": False,
-                "favourites": False,
-                "notes": False,
-                "export": False,
-                "delete_account": False,
-                "mix_styles": False,
+                "generation_stages": True,
+                "generation_cancel": True,
+                "public_share": True,
+                "key_test": True,
+                "favourites": True,
+                "notes": True,
+                "export": True,
+                "delete_account": True,
+                "mix_styles": True,
                 "reference_image": False,
-                "scan_items": False,
+                "scan_items": True,
                 "shopping_list": False,
-                "thumbnails": False,
-                "cursor_pagination": False,
+                "thumbnails": True,
+                "cursor_pagination": True,
             },
         }
-    return cached_json("config:v2", 3600, compute_fn)
+    return cached_json("config:v3", 3600, compute_fn)
 
 
 # ── TTL cache for history list ─────────────────────────────────────────────────

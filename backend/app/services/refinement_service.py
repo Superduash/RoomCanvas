@@ -1,19 +1,31 @@
 """
-refinement_service.py — Orchestrates Replicate refinement on an existing image.
+refinement_service.py — Orchestrates v2 image refinement with real stages, error mapping,
+cancellation checks, and cache invalidation.
 """
-import time
+from datetime import datetime, timezone
+import json
 import logging
+import time
+
 from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from app.ai.prompts.builder import build_refine_prompt
+from app.ai.prompts.options import DesignOptions, from_legacy_customization
+from app.ai.providers.provider_registry import get_image_provider
+from app.cache import invalidate_history_cache
 from app.database.models import Generation
 from app.database.session import engine
-from app.ai.providers.provider_registry import get_image_provider
-from app.ai.prompt_builder import build_refinement_prompt
 from app.repositories.generation_repository import GenerationRepository
 from app.services.storage_service import StorageService
+from app.services.usage_service import PLATFORM_SEMAPHORE, record_platform_success
+from app.utils.error_mapper import ProviderAppError, map_provider_error
 from app.utils.exceptions import InferenceServiceError
 from app.utils.image_utils import resize_for_upload
 
 logger = logging.getLogger(__name__)
+
+_REMOVAL_KEYWORDS = ("remove", "delete", "get rid of", "take out", "take away", "eliminate")
+
 
 class RefinementService:
     def __init__(self, repository: GenerationRepository):
@@ -24,7 +36,7 @@ class RefinementService:
         parent_generation_id: int,
         instruction: str | None,
         customization=None,
-        user_id: int = None
+        user_id: int = None,
     ) -> Generation:
         parent_gen = await self.repository.get_by_id(parent_generation_id)
         if not parent_gen:
@@ -43,18 +55,30 @@ class RefinementService:
         if not variation:
             raise InferenceServiceError(f"Generation id={parent_generation_id} has no images to refine", 500)
 
+        clean_opts = from_legacy_customization(customization, parent_gen.style)
+        root_id = parent_gen.root_id or parent_gen.id
+
         new_gen = await self.repository.create_generation({
             "original_image_path": parent_gen.original_image_path,
+            "original_width": parent_gen.original_width,
+            "original_height": parent_gen.original_height,
+            "image_hash": parent_gen.image_hash,
             "style": parent_gen.style,
             "redesign_prompt": instruction or parent_gen.redesign_prompt,
-            "prompt_version": parent_gen.prompt_version,
+            "change_summary": (instruction or "Design tweak")[:120],
+            "options_json": clean_opts.model_dump_json(),
+            "prompt_version": "refine-v2",
             "analysis_json": parent_gen.analysis_json,
+            "scan_json": parent_gen.scan_json,
             "parent_generation_id": parent_generation_id,
+            "root_id": root_id,
             "provider": "unknown",
-            "provider_version": "v1",
+            "provider_version": "v2",
             "model_used": "unknown",
             "model_version": "latest",
             "status": "pending",
+            "stage": "queued",
+            "stage_started_at": datetime.now(timezone.utc),
             "processing_time_sec": 0.0,
             "room_type_detected": parent_gen.room_type_detected,
             "room_confidence": parent_gen.room_confidence,
@@ -62,70 +86,102 @@ class RefinementService:
         })
         return new_gen
 
-    async def run_refinement_task(self, new_gen_id: int, parent_id: int, instruction: str | None, customization=None):
-        """Runs the Replicate task in the background for refinement."""
+    async def run_refinement_task(
+        self,
+        generation_id: int,
+        parent_image_path: str,
+        instruction: str | None,
+        customization=None,
+    ):
         t0 = time.perf_counter()
         session_factory = async_sessionmaker(engine, expire_on_commit=False)
-        
         async with session_factory() as session:
             repo = GenerationRepository(session)
-            generation = await session.get(Generation, new_gen_id)
-            parent = await session.get(Generation, parent_id)
-            
-            if not generation or not parent:
-                logger.error("Generation or parent not found in refinement background task.")
+            generation = await session.get(Generation, generation_id)
+            if not generation:
                 return
 
             try:
-                variation = (
-                    parent.selected_variation
-                    if parent.selected_variation_id
-                    else (parent.variations[0] if parent.variations else None)
-                )
+                if generation.status == "cancelled":
+                    return
 
-                image = await StorageService.download_image_as_pil(variation.image_path)
+                generation.stage = "uploading"
+                generation.stage_started_at = datetime.now(timezone.utc)
+                await session.commit()
+
+                provider, is_platform = await get_image_provider(session, generation.user_id)
+                prov_name = provider.__class__.__name__.replace("Provider", "").lower()
+
+                image = await StorageService.download_image_as_pil(parent_image_path)
                 image_bytes = resize_for_upload(image)
-
-                import json
-                analysis_data = {}
-                if parent.analysis_json:
-                    try:
-                        analysis_data = json.loads(parent.analysis_json)
-                    except Exception:
-                        pass
-                final_prompt = build_refinement_prompt(instruction, customization, analysis_data)
-
-                logger.info(f"Background task: calling Replicate for Refinement id={generation.id} (parent={parent_id})…")
-                provider = await get_image_provider(session, generation.user_id)
-                output_url, seed_used = await provider.refine(
-                    image_bytes=image_bytes,
-                    mime_type="image/jpeg",
-                    instruction=final_prompt,
-                )
-
                 orig_w, orig_h = image.size
+
+                opts = None
+                if generation.options_json:
+                    try:
+                        opts = DesignOptions(**json.loads(generation.options_json)).validate_and_clean()
+                    except Exception:
+                        opts = from_legacy_customization(customization, generation.style)
+
+                is_removal = bool(instruction and any(kw in instruction.lower() for kw in _REMOVAL_KEYWORDS))
+                built = build_refine_prompt(prov_name, instruction, opts=opts, is_removal=is_removal)
+                generation.prompt_text = built.text
+                generation.prompt_version = built.version
+                generation.prompt_report_json = json.dumps({"applied": built.applied, "dropped": built.dropped, "words": built.words})
+                generation.stage = "designing"
+                generation.stage_started_at = datetime.now(timezone.utc)
+                await session.commit()
+
+                try:
+                    if is_platform:
+                        async with PLATFORM_SEMAPHORE:
+                            output_url, seed_used = await provider.refine(
+                                image_bytes=image_bytes, mime_type="image/jpeg", instruction=built.text
+                            )
+                    else:
+                        output_url, seed_used = await provider.refine(
+                            image_bytes=image_bytes, mime_type="image/jpeg", instruction=built.text
+                        )
+                except Exception as e:
+                    raise map_provider_error(e, prov_name, getattr(provider, "model", ""), "image")
+
+                await session.expire_all()
+                fresh = await session.get(Generation, generation_id)
+                if fresh and fresh.status == "cancelled":
+                    return
+
+                if is_platform and generation.user_id:
+                    record_platform_success(generation.user_id)
+
+                generation.stage = "saving"
+                generation.stage_started_at = datetime.now(timezone.utc)
+                await session.commit()
+
                 raw_result_bytes = await StorageService.download_bytes(output_url)
                 saved_files = await StorageService.save_result_with_derivatives(
-                    raw_result_bytes,
-                    prefix="generated",
-                    target_width=orig_w,
-                    target_height=orig_h,
+                    raw_result_bytes, prefix="generated", target_width=orig_w, target_height=orig_h
                 )
-
                 await repo.add_variations(generation.id, [{**saved_files, "seed": seed_used}])
 
                 elapsed = round(time.perf_counter() - t0, 2)
                 generation.processing_time_sec = elapsed
-                generation.provider = provider.__class__.__name__.replace('Provider', '').lower()
-                generation.model_used = getattr(provider, 'model', "unknown")
+                generation.provider = prov_name
+                generation.model_used = getattr(provider, "model", "unknown")
+                generation.stage = "done"
+                generation.stage_started_at = datetime.now(timezone.utc)
                 generation.status = "completed"
                 await session.commit()
                 await session.refresh(generation)
-
-                logger.info(f"Background task: Refinement id={generation.id} done ({elapsed}s)")
+                logger.info(f"Refinement id={generation.id} done ({elapsed}s)")
 
             except Exception as e:
-                logger.error(f"Refinement background task failed: {e}")
+                mapped = map_provider_error(e, "gemini", "", "image") if not isinstance(e, ProviderAppError) else e
+                logger.error(f"Refinement id={generation_id} failed [{mapped.code}]: {mapped.detail}")
                 generation.status = "failed"
-                generation.error = str(e)
+                generation.error_code = mapped.code
+                generation.error_message = mapped.user_message
+                generation.error_detail = mapped.detail
+                generation.error = mapped.user_message
                 await session.commit()
+            finally:
+                invalidate_history_cache(generation.user_id)

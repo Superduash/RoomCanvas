@@ -23,8 +23,8 @@ def get_config():
 @router.get("/models", status_code=200)
 def get_supported_models():
     try:
-        from app.ai.models_registry import SUPPORTED_MODELS
-        response = JSONResponse(content=SUPPORTED_MODELS)
+        from app.ai.models_registry import get_public_models
+        response = JSONResponse(content=get_public_models())
         response.headers["Cache-Control"] = "public, max-age=600, stale-while-revalidate=3600"
         return response
     except Exception as e:

@@ -75,14 +75,37 @@ async def generate_design(
     import asyncio
     asyncio.create_task(asyncio.to_thread(invalidate_history_cache, current_user.id))
     
-    # 3. Schedule Replicate task
+    # 3. Schedule task
     if result.status == "pending":
         background_tasks.add_task(
-            service.run_generation_task, 
-            result.id, 
-            request.customization, 
-            request.force_new, 
-            request.instruction
+            service.run_generation_task,
+            result.id,
+            request.customization,
+            request.force_new,
+            request.instruction,
         )
-    
+
     return result
+
+
+@router.post("/{generation_id}/cancel", status_code=200)
+async def cancel_generation(
+    generation_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from fastapi import HTTPException
+    repository = GenerationRepository(db)
+    gen = await repository.get_by_id(generation_id)
+    if not gen:
+        raise HTTPException(status_code=404, detail="Generation not found")
+    if gen.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized")
+    if gen.status in ("completed", "failed", "cancelled"):
+        return {"status": gen.status, "id": gen.id}
+
+    gen.status = "cancelled"
+    gen.stage = "cancelled"
+    await db.commit()
+    invalidate_history_cache(current_user.id)
+    return {"status": "cancelled", "id": gen.id}

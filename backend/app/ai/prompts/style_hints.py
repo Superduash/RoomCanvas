@@ -1,148 +1,272 @@
-STYLE_TEMPLATES = {
+STYLES = {
     "modern_minimalist": {
-        "furniture": [
-            "Low-profile platform sofa with hidden supports",
-            "Monolithic concrete or stone coffee table",
-            "Handleless matte-finish storage cabinets",
-            "Recessed track lighting with slim spotlights"
+        "name": "Modern minimalist",
+        "tagline": "Clean lines, calm neutral surfaces, and uncluttered floor space.",
+        "feel": ["calm", "simple", "airy"],
+        "best_for": ["Small rooms", "Busy spaces needing calm"],
+        "cost_feel": "Middle",
+        "palette": [
+            {"name": "Warm white", "hex": "#F5F3EE"},
+            {"name": "Charcoal", "hex": "#2F3136"},
+            {"name": "Sand beige", "hex": "#D8CFC2"},
+            {"name": "Matte black", "hex": "#1B1B1D"},
         ],
-        "palette": ["Pure White", "Warm Charcoal", "Soft Beige", "Matte Black"],
-        "budget_tag": "Mid",
-        "reason_template": "Focuses on clean lines, simplicity, and functionality by eliminating unnecessary clutter, creating a calm and open atmosphere in your {room_type} while using a monochromatic backdrop."
+        "materials": ["matte painted wood", "linen upholstery", "brushed metal", "smooth stone"],
+        "rooms": {
+            "_default": ["low-profile seating", "simple wood or stone table", "concealed storage unit", "warm recessed or floor lamp"],
+            "living_room": ["low-profile fabric sofa", "round stone coffee table", "flat-front TV console", "plain woven wool rug"],
+            "bedroom": ["low platform bed", "plain oak bedside tables", "crisp linen bedding", "simple warm bedside lamps"],
+            "dining_room": ["clean-lined oak dining table", "matte black or wood dining chairs", "simple dome pendant light"],
+            "kitchen": ["matte black counter stools", "warm pendant lights over island", "ceramic vase with greenery"],
+            "home_office": ["slim oak and steel desk", "ergonomic fabric task chair", "closed wall cabinet", "warm desk lamp"],
+        },
     },
     "scandinavian": {
-        "furniture": [
-            "Light oak tapered-leg side tables",
-            "Woven wool lounge chair in cream or soft beige",
-            "Floating wood shelves with concealed mounting",
-            "Minimalist opal glass pendant lighting"
+        "name": "Scandinavian",
+        "tagline": "Light, calm, and simple. Pale wood, soft whites, wool, and linen.",
+        "feel": ["bright", "cosy", "natural"],
+        "best_for": ["Small rooms", "Rooms with lots of daylight"],
+        "cost_feel": "Lower",
+        "palette": [
+            {"name": "Chalk white", "hex": "#F7F6F2"},
+            {"name": "Pale oak", "hex": "#D5B895"},
+            {"name": "Soft grey", "hex": "#B7BCC0"},
+            {"name": "Muted sage", "hex": "#92A38E"},
         ],
-        "palette": ["Alabaster White", "Pale Ash Oak", "Mist Grey", "Sage Green accents"],
-        "budget_tag": "Budget",
-        "reason_template": "Emphasizes natural light, organic textures, and functional simplicity. The warm wood tones and soft accents introduce a cozy feeling of 'hygge' into your {room_type} without sacrificing space."
+        "materials": ["pale ash or oak", "woven wool", "washed linen", "matte ceramic"],
+        "rooms": {
+            "_default": ["pale oak furniture", "cream wool lounge chair", "cotton rug", "opal glass pendant light"],
+            "living_room": ["light grey linen sofa", "pale oak coffee table", "cream bouclé armchair", "soft wool rug"],
+            "bedroom": ["pale oak bed frame", "white washed-linen bedding", "knitted throw blanket", "paper or glass bedside lamp"],
+            "dining_room": ["pale oak dining table", "wishbone wood chairs", "matte white pendant light", "ceramic tableware"],
+            "kitchen": ["pale oak bar stools", "white ceramic pendant lights", "potted herbs on counter"],
+            "home_office": ["light oak desk", "upholstered wool chair", "floating wood wall shelf", "potted ficus plant"],
+        },
     },
     "industrial": {
-        "furniture": [
-            "Distressed leather clean-lined sofa",
-            "Reclaimed wood and steel coffee table",
-            "Black iron piping wall shelving units",
-            "Exposed filament Edison bulb light fixtures"
+        "name": "Industrial",
+        "tagline": "Warm leather, reclaimed wood, and dark steel accents.",
+        "feel": ["bold", "warm", "grounded"],
+        "best_for": ["Large rooms", "High ceilings"],
+        "cost_feel": "Middle",
+        "palette": [
+            {"name": "Charcoal iron", "hex": "#2A2C2E"},
+            {"name": "Cognac leather", "hex": "#8B4A2B"},
+            {"name": "Warm grey", "hex": "#7E7C78"},
+            {"name": "Aged brass", "hex": "#B58952"},
         ],
-        "palette": ["Raw Iron Black", "Brick Red", "Weathered Grey", "Copper accents"],
-        "budget_tag": "Mid",
-        "reason_template": "Celebrates raw materials and architectural features like structural steel and exposed piping, giving your {room_type} a bold, warehouse-like aesthetic filled with texture and history."
+        "materials": ["worn leather", "reclaimed timber", "blackened steel", "heavy canvas"],
+        "rooms": {
+            "_default": ["cognac leather seating", "reclaimed wood and steel table", "black steel shelving", "warm metal floor lamp"],
+            "living_room": ["cognac leather sofa", "reclaimed wood coffee table with steel legs", "open black metal bookcase", "charcoal flat-weave rug"],
+            "bedroom": ["black metal frame bed", "wood and iron nightstands", "charcoal cotton bedding", "warm brass wall sconces"],
+            "dining_room": ["solid wood dining table with steel legs", "leather and metal dining chairs", "matte black pendant lights"],
+            "kitchen": ["leather and black-steel counter stools", "black metal dome pendants", "wood cutting boards on counter"],
+            "home_office": ["wood and steel trestle desk", "cognac leather desk chair", "black metal wall shelf", "articulated metal desk lamp"],
+        },
     },
     "bohemian": {
-        "furniture": [
-            "Rattan or wicker peacock accent chair",
-            "Plush low-to-the-ground floor pillows and poufs",
-            "Layered distressed vintage Persian rugs",
-            "Macramé wall hangings and hanging plant holders"
+        "name": "Bohemian",
+        "tagline": "Relaxed layers, woven rattan, patterned rugs, and leafy plants.",
+        "feel": ["warm", "cosy", "relaxed"],
+        "best_for": ["Bright rooms", "Casual living spaces"],
+        "cost_feel": "Lower",
+        "palette": [
+            {"name": "Terracotta", "hex": "#C66B49"},
+            {"name": "Warm ochre", "hex": "#C99A3B"},
+            {"name": "Olive green", "hex": "#66744C"},
+            {"name": "Cream", "hex": "#F4EFE6"},
         ],
-        "palette": ["Warm Terracotta", "Mustard Yellow", "Olive Green", "Burnt Orange"],
-        "budget_tag": "Budget",
-        "reason_template": "Embraces a carefree, layered, and eclectically styled environment. It integrates rich textiles, global patterns, and vibrant plant life, creating a highly personal and warm {room_type}."
+        "materials": ["woven rattan", "washed cotton", "jute", "terracotta clay"],
+        "rooms": {
+            "_default": ["woven rattan accent chair", "layered patterned rug", "linen cushions", "potted indoor plants"],
+            "living_room": ["cream linen sofa with terracotta pillows", "rattan accent chair", "layered vintage-style rug", "clustered potted plants"],
+            "bedroom": ["warm wood bed with woven headboard", "textured cotton quilt", "jute rug", "rattan bedside lamp"],
+            "dining_room": ["warm timber dining table", "woven cane dining chairs", "woven rattan pendant shade", "potted plants"],
+            "kitchen": ["woven rattan counter stools", "wicker pendant light", "terracotta herb pots"],
+            "home_office": ["warm wood desk", "woven cane desk chair", "patterned flat-weave rug", "trailing potted plants"],
+        },
     },
     "luxury_contemporary": {
-        "furniture": [
-            "Velvet upholstered custom sofa with brass plinth",
-            "Polished Calacatta marble console table",
-            "Bespoke geometric crystal chandelier",
-            "Polished gold or brass metal frame accent chairs"
+        "name": "Luxury contemporary",
+        "tagline": "Soft velvet, honed stone surfaces, and warm brass accents.",
+        "feel": ["polished", "warm", "rich"],
+        "best_for": ["Larger living rooms", "Master bedrooms"],
+        "cost_feel": "Higher",
+        "palette": [
+            {"name": "Pearl cream", "hex": "#F4F1EA"},
+            {"name": "Deep walnut", "hex": "#4A3628"},
+            {"name": "Brushed brass", "hex": "#C5A059"},
+            {"name": "Forest green", "hex": "#274337"},
         ],
-        "palette": ["Champagne Gold", "Rich Emerald", "Pearl White", "Deep Obsidian"],
-        "budget_tag": "Premium",
-        "reason_template": "Merges high-end materials, sophisticated textures, and custom-made statements. It delivers an elegant, refined aesthetic that exudes luxury while preserving the comfort and utility of your {room_type}."
+        "materials": ["soft velvet", "honed marble", "walnut veneer", "brushed brass"],
+        "rooms": {
+            "_default": ["curved upholstered seating", "stone-top table", "brushed brass lighting", "plush neutral rug"],
+            "living_room": ["curved cream or emerald sofa", "honed marble coffee table", "walnut media credenza", "brass floor lamp"],
+            "bedroom": ["upholstered headboard bed", "walnut and brass nightstands", "layered crisp hotel bedding", "warm glass bedside lamps"],
+            "dining_room": ["honed stone dining table", "velvet upholstered dining chairs", "sculptural brass chandelier"],
+            "kitchen": ["velvet and brass bar stools", "warm alabaster or brass island pendants", "stone fruit bowl"],
+            "home_office": ["walnut executive desk", "upholstered leather or velvet task chair", "brass table lamp", "framed art"],
+        },
+    },
+    "indian_contemporary": {
+        "name": "Indian contemporary",
+        "tagline": "Warm teak wood, handloom textiles, and subtle brass details.",
+        "feel": ["warm", "craft", "inviting"],
+        "best_for": ["Living rooms", "Homes with natural wood"],
+        "cost_feel": "Middle",
+        "palette": [
+            {"name": "Teak brown", "hex": "#7C4D2B"},
+            {"name": "Warm brass", "hex": "#C89F4D"},
+            {"name": "Ivory cotton", "hex": "#F5EFE4"},
+            {"name": "Deep sage", "hex": "#3E5C48"},
+        ],
+        "materials": ["oiled teak wood", "handloom cotton", "cane webbing", "antique brass"],
+        "rooms": {
+            "_default": ["teak wood seating", "brass-accent table", "cotton block-print cushions", "warm cane lamp"],
+            "living_room": ["teak and cane sofa", "wooden coffee table with brass inlay", "handwoven dhurrie rug", "block-print cushions"],
+            "bedroom": ["teak wood bed with cane headboard", "ivory cotton bedding with indigo throw", "teak bedside tables", "brass bedside lamps"],
+            "dining_room": ["solid teak dining table", "teak and cane dining chairs", "warm brass pendant light"],
+            "kitchen": ["teak and cane counter stools", "warm brass pendant lights", "ceramic planters"],
+            "home_office": ["solid teak writing desk", "cane-back desk chair", "cotton dhurrie rug", "brass desk lamp"],
+        },
+    },
+    "japandi": {
+        "name": "Japandi",
+        "tagline": "Quiet Japanese minimalism paired with warm Scandinavian wood.",
+        "feel": ["calm", "grounded", "uncluttered"],
+        "best_for": ["Bedrooms", "Calm living rooms"],
+        "cost_feel": "Middle",
+        "palette": [
+            {"name": "Warm oat", "hex": "#E8E2D5"},
+            {"name": "Smoked oak", "hex": "#4A4238"},
+            {"name": "Soft clay", "hex": "#B8A88A"},
+            {"name": "Ink black", "hex": "#1E1E1E"},
+        ],
+        "materials": ["matte oak", "paper lantern", "raw linen", "textured stoneware"],
+        "rooms": {
+            "_default": ["low wood furniture", "rice-paper lamp", "natural linen fabrics", "simple ceramic vessel"],
+            "living_room": ["low linen sofa", "low dark oak coffee table", "rice-paper floor lamp", "textured wool rug"],
+            "bedroom": ["low platform wood bed", "oatmeal linen bedding", "minimal wood nightstand", "warm paper table lamp"],
+            "dining_room": ["matte oak dining table", "low-back wood chairs", "oversized paper pendant light"],
+            "kitchen": ["simple oak counter stools", "warm ceramic pendant lights", "stoneware bowl on counter"],
+            "home_office": ["clean oak desk", "simple upholstered wood chair", "paper desk lamp", "single leafy branch in vase"],
+        },
+    },
+    "mediterranean": {
+        "name": "Mediterranean",
+        "tagline": "Sun-washed plaster tones, terracotta, linen, and weathered wood.",
+        "feel": ["warm", "breezy", "relaxed"],
+        "best_for": ["Bright rooms", "Warm climates"],
+        "cost_feel": "Middle",
+        "palette": [
+            {"name": "Limestone", "hex": "#F2E9D8"},
+            {"name": "Coastal blue", "hex": "#44728F"},
+            {"name": "Terracotta", "hex": "#C97C4A"},
+            {"name": "Olive", "hex": "#7A8B69"},
+        ],
+        "materials": ["limewash tones", "terracotta clay", "natural linen", "weathered oak"],
+        "rooms": {
+            "_default": ["linen upholstered seating", "weathered wood table", "terracotta planters", "ceramic accents"],
+            "living_room": ["relaxed ivory linen sofa", "weathered wood coffee table", "terracotta floor planter with olive tree", "woven jute rug"],
+            "bedroom": ["whitewashed wood bed", "crisp linen duvet with terracotta throw", "woven pendant light", "ceramic bedside lamps"],
+            "dining_room": ["rustic oak dining table", "linen slipcovered chairs", "terracotta centerpiece", "wrought-iron or woven pendant"],
+            "kitchen": ["wood and rush-seat bar stools", "terracotta herb pots", "warm ceramic pendants"],
+            "home_office": ["weathered wood desk", "linen dining/task chair", "terracotta planter", "woven wall basket"],
+        },
+    },
+    "traditional_indian_heritage": {
+        "name": "Traditional Indian heritage",
+        "tagline": "Carved wood, brass lanterns, and rich jewel-toned textiles.",
+        "feel": ["rich", "classic", "warm"],
+        "best_for": ["Spacious living rooms", "Formal sitting areas"],
+        "cost_feel": "Higher",
+        "palette": [
+            {"name": "Deep maroon", "hex": "#7B1E3A"},
+            {"name": "Antique gold", "hex": "#D4AF37"},
+            {"name": "Forest green", "hex": "#1B4332"},
+            {"name": "Warm cream", "hex": "#F4E9CD"},
+        ],
+        "materials": ["carved rosewood or teak", "silk and cotton brocade", "hammered brass", "hand-knotted carpet"],
+        "rooms": {
+            "_default": ["carved wooden seating", "rich jewel-toned cushions", "brass table lamp", "traditional patterned carpet"],
+            "living_room": ["carved teak sofa with maroon upholstery", "carved wood coffee table", "traditional patterned carpet", "brass floor lamp"],
+            "bedroom": ["carved four-poster or panelled wood bed", "cream and gold silk-cotton bedding", "carved bedside tables", "brass lamps"],
+            "dining_room": ["carved solid wood dining table", "upholstered wood dining chairs", "brass chandelier"],
+            "kitchen": ["warm dark-wood counter stools", "warm brass pendant lights", "hammered brass bowl"],
+            "home_office": ["carved wooden writing desk", "tufted leather or wood chair", "traditional patterned rug", "brass desk lamp"],
+        },
+    },
+    "coastal": {
+        "name": "Coastal",
+        "tagline": "Breezy whites, driftwood tones, woven rattan, and soft ocean blues.",
+        "feel": ["bright", "breezy", "casual"],
+        "best_for": ["Bright rooms", "Relaxed living spaces"],
+        "cost_feel": "Lower",
+        "palette": [
+            {"name": "Seafoam white", "hex": "#F7F5F0"},
+            {"name": "Sky blue", "hex": "#A8C5D6"},
+            {"name": "Driftwood", "hex": "#D8C8B4"},
+            {"name": "Navy", "hex": "#2C3E50"},
+        ],
+        "materials": ["bleached oak", "cotton slipcover", "woven seagrass", "rattan"],
+        "rooms": {
+            "_default": ["slipcovered seating", "driftwood-tone table", "woven rattan chair", "seagrass rug"],
+            "living_room": ["white cotton slipcovered sofa", "driftwood coffee table", "woven rattan armchair", "seagrass rug"],
+            "bedroom": ["white or light wood bed", "soft blue and white striped cotton bedding", "rattan nightstands", "ceramic table lamps"],
+            "dining_room": ["light driftwood dining table", "woven rattan dining chairs", "woven basket pendant light"],
+            "kitchen": ["woven seagrass counter stools", "clear glass or white dome pendants", "blue ceramic vase"],
+            "home_office": ["whitewashed wood desk", "woven rattan chair", "seagrass rug", "soft blue desk accessories"],
+        },
+    },
+}
+
+# Backwards compatibility for legacy callers
+STYLE_TEMPLATES = {
+    k: {
+        "furniture": v["rooms"]["_default"],
+        "palette": [p["name"] for p in v["palette"]],
+        "budget_tag": "Budget" if v["cost_feel"] == "Lower" else ("Premium" if v["cost_feel"] == "Higher" else "Mid"),
+        "reason_template": f"{v['tagline']} Designed for your {{room_type}}.",
     }
+    for k, v in list(STYLES.items())[:5]
 }
 
 ADDITIONAL_STYLES = [
     {
-        "id": "indian_contemporary",
-        "furniture": ["low-profile teak wood sofa", "brass-inlay coffee table", "hand-block-print cushions", "jali-pattern room divider"],
-        "palette": ["#8B4513", "#D4AF37", "#F5F0E6", "#2E5339"],
-        "budget_tag": "Mid",
-        "reason_template": "A {room_type} that blends contemporary form with traditional Indian craft details — brass accents, block-print textiles, and warm wood tones.",
-    },
-    {
-        "id": "japandi",
-        "furniture": ["low platform bed or seating", "natural oak furniture", "paper/rice-weave lighting", "minimal ceramic decor"],
-        "palette": ["#E8E2D5", "#4A4238", "#B8A88A", "#1C1C1C"],
-        "budget_tag": "Mid",
-        "reason_template": "A {room_type} combining Japanese minimalism with Scandinavian warmth — natural materials, low furniture, and quiet, uncluttered lines.",
-    },
-    {
-        "id": "mediterranean",
-        "furniture": ["wrought-iron accents", "terracotta planters", "linen upholstered seating", "carved wood console"],
-        "palette": ["#F2E9D8", "#3B6E8F", "#C97C4A", "#7A8B69"],
-        "budget_tag": "Mid",
-        "reason_template": "A sun-washed {room_type} inspired by coastal Mediterranean homes — terracotta, whitewashed textures, and warm blue accents.",
-    },
-    {
-        "id": "traditional_indian_heritage",
-        "furniture": ["hand-carved wooden furniture", "jaali screens", "brass lanterns", "rich jewel-tone textiles"],
-        "palette": ["#7B1E3A", "#D4AF37", "#1B4332", "#F4E9CD"],
-        "budget_tag": "Premium",
-        "reason_template": "A {room_type} rooted in traditional Indian heritage design — carved wood, brass detailing, and rich jewel-toned textiles.",
-    },
-    {
-        "id": "coastal",
-        "furniture": ["woven rattan chairs", "light driftwood tones", "linen slipcovers", "nautical-inspired accents"],
-        "palette": ["#F7F5F0", "#A8C5D6", "#E8DCC8", "#2C3E50"],
-        "budget_tag": "Budget",
-        "reason_template": "A breezy, light-filled {room_type} with coastal textures — rattan, driftwood tones, and soft ocean-inspired color.",
-    },
+        "id": k,
+        "furniture": v["rooms"]["_default"],
+        "palette": [p["hex"] for p in v["palette"]],
+        "budget_tag": "Budget" if v["cost_feel"] == "Lower" else ("Premium" if v["cost_feel"] == "Higher" else "Mid"),
+        "reason_template": f"{v['tagline']} Designed for your {{room_type}}.",
+    }
+    for k, v in list(STYLES.items())[5:]
 ]
 
 STYLE_VARIATION_POOLS = {
     "modern_minimalist": {
-        "accent_materials": ["brushed brass", "matte black steel", "warm oak", "polished chrome", "honed concrete"],
-        "focal_points": ["a sculptural pendant light", "a large abstract canvas", "a statement bookshelf wall", "a low-profile fireplace", "a monolithic stone table"],
-        "textile_moods": ["neutral linen textures", "soft bouclé accents", "subtle geometric-pattern textiles", "crisp cotton", "monochromatic wool"],
+        "accent_materials": ["brushed brass", "matte black steel", "warm oak", "honed stone"],
+        "focal_points": ["a simple pendant light", "a large abstract canvas", "a low stone table"],
+        "textile_moods": ["neutral linen textures", "soft bouclé accents", "monochromatic wool"],
     },
     "scandinavian": {
-        "accent_materials": ["ash wood", "matte ceramic", "black iron details", "pale birch", "frosted glass"],
-        "focal_points": ["a minimal woven rug", "an oversized paper lantern", "a gallery wall of line art", "a sleek wood-burning stove", "a large potted ficus tree"],
-        "textile_moods": ["chunky knit throws", "soft muted cottons", "natural sheepskin textures", "faded pastel linen", "woven wool blends"],
+        "accent_materials": ["pale ash wood", "matte ceramic", "frosted glass"],
+        "focal_points": ["a minimal woven rug", "an oversized paper lantern", "a potted ficus"],
+        "textile_moods": ["chunky knit throws", "soft muted cottons", "woven wool blends"],
     },
     "industrial": {
-        "accent_materials": ["exposed brick", "aged copper", "concrete elements", "corrugated metal", "blackened steel"],
-        "focal_points": ["a large factory-style window", "a distressed leather anchor piece", "industrial pipe shelving", "a vintage gear-based clock", "a salvaged wood coffee table"],
-        "textile_moods": ["heavy canvas", "dark neutral wools", "vintage leather", "faded denim textures", "rough burlap accents"],
+        "accent_materials": ["aged brass", "reclaimed timber", "blackened steel"],
+        "focal_points": ["a cognac leather sofa", "steel shelving", "a salvaged wood table"],
+        "textile_moods": ["heavy canvas", "dark neutral wools", "worn leather"],
     },
     "bohemian": {
-        "accent_materials": ["rattan", "macrame", "hammered brass", "colored glass", "reclaimed painted wood"],
-        "focal_points": ["a vibrant patterned rug", "a cluster of hanging plants", "a vintage carved room divider", "a floor cushion lounge area", "a woven peacock chair"],
-        "textile_moods": ["rich velvet", "embroidered cotton", "layered kilim patterns", "fringed throws", "block-printed fabrics"],
+        "accent_materials": ["rattan", "terracotta", "hammered brass"],
+        "focal_points": ["a patterned rug", "a cluster of indoor plants", "a woven chair"],
+        "textile_moods": ["embroidered cotton", "layered kilim patterns", "textured throws"],
     },
     "luxury_contemporary": {
-        "accent_materials": ["polished marble", "gold leaf", "smoked glass", "burl wood", "brushed champagne bronze"],
-        "focal_points": ["a bespoke crystal chandelier", "a sleek marble fireplace", "a large metallic abstract art piece", "a curved velvet sectional", "a high-gloss lacquered cabinet"],
-        "textile_moods": ["silk drapery", "plush velvet", "high-gloss leather", "cashmere throws", "metallic thread accents"],
-    },
-    "indian_contemporary": {
-        "accent_materials": ["polished brass", "carved teak", "terracotta", "oxidized copper", "cane webbing"],
-        "focal_points": ["a jali-patterned accent wall", "a brass Urli bowl with floating flowers", "a low carved daybed", "a collection of vintage brass pots", "an intricately carved wood panel"],
-        "textile_moods": ["block-printed cottons", "silk blend cushions", "warm earthy linens", "ikat patterns", "hand-loomed khadi"],
-    },
-    "japandi": {
-        "accent_materials": ["bamboo", "wabi-sabi ceramics", "paper lanterns", "light walnut", "black slate"],
-        "focal_points": ["a minimal bonsai arrangement", "a low slatted wood screen", "a Zen-inspired rock element", "a simple oversized ceramic vase", "a Noguchi-style paper lamp"],
-        "textile_moods": ["unbleached linen", "soft tatami textures", "quiet neutral cottons", "hemp fabric", "textured slub cotton"],
-    },
-    "mediterranean": {
-        "accent_materials": ["wrought iron", "painted ceramic tiles", "limewash walls", "rustic pine", "copper cookware"],
-        "focal_points": ["an arched alcove", "a large terracotta olive jar", "a rustic wooden beam ceiling", "a tiled mosaic focal wall", "a traditional stone hearth"],
-        "textile_moods": ["breezy white linen", "sun-faded cotton", "woven sea-grass", "striped Turkish cotton", "textured gauze"],
-    },
-    "traditional_indian_heritage": {
-        "accent_materials": ["antique brass", "dark rosewood", "intricate inlay work", "silver repoussé", "hand-painted woodwork"],
-        "focal_points": ["a majestic carved archway", "a cluster of hanging brass diyas", "a traditional swing (jhoola)", "a grand four-poster wooden bed", "a detailed Pichwai painting"],
-        "textile_moods": ["rich brocade", "hand-woven silk", "vibrant jewel-toned velvets", "zari embroidered cushions", "heavy damask weaves"],
-    },
-    "coastal": {
-        "accent_materials": ["driftwood", "sea glass", "woven seagrass", "whitewashed oak", "polished nickel"],
-        "focal_points": ["a large nautical-inspired pendant", "a collection of coastal photography", "a light washed-wood console", "a woven jute rug", "a coral or shell display"],
-        "textile_moods": ["striped cotton", "light airy linen", "soft blue-toned textiles", "nautical rope textures", "crisp white canvas"],
+        "accent_materials": ["honed marble", "walnut", "brushed brass"],
+        "focal_points": ["a sculptural brass pendant", "a curved velvet sofa", "a stone coffee table"],
+        "textile_moods": ["soft velvet", "silk-blend cushions", "plush wool"],
     },
 }

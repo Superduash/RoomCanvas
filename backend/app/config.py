@@ -43,14 +43,31 @@ class Settings(BaseSettings):
     GROQ_API_KEY: str | None = None
 
     # Model Defaults
+    ENABLE_GROQ: bool = False
     GROQ_VISION_MODEL_DEFAULT: str = "meta-llama/llama-4-scout-17b-16e-instruct"
     GROQ_TEXT_MODEL_DEFAULT: str = "llama-3.1-8b-instant"
     GEMINI_TEXT_MODEL_DEFAULT: str = "gemini-3.1-flash-lite"
+    GEMINI_SCAN_MODEL: str = "gemini-3.1-flash-lite"
+    GEMINI_SCAN_FALLBACKS: str = "gemini-3.5-flash,gemini-2.5-flash-lite"
     GEMINI_IMAGE_MODEL_DEFAULT: str = "gemini-3.1-flash-image"
+    GEMINI_IMAGE_MODEL: str = "gemini-3.1-flash-image"
+    GEMINI_IMAGE_FALLBACKS: str = "gemini-2.5-flash-image"
+    GEMINI_IMAGE_SIZE: str = "1K"
     REPLICATE_IMAGE_MODEL_DEFAULT: str = "black-forest-labs/flux-kontext-pro"
 
+    # Platform Key & Caps (Demo / Free Tier)
+    PLATFORM_GEMINI_API_KEY: str | None = None
+    PLATFORM_ENABLED: bool = True
+    PLATFORM_DAILY_PER_USER: int = 3
+    PLATFORM_DAILY_GLOBAL: int = 40
+    PLATFORM_REQUIRE_VERIFIED_EMAIL: bool = True
+    PLATFORM_KILL_SWITCH: bool = False
+    SHOWCASE_MODE: bool = False
+    STORAGE_PRIVATE: bool = False
+    POSTPROCESS_PHOTO_MATCH: bool = False
+
     # Timeouts
-    GEMINI_TIMEOUT_SECONDS: int = 120
+    GEMINI_TIMEOUT_SECONDS: int = 90
     REPLICATE_TIMEOUT_SECONDS: int = 120
 
     @field_validator("MAX_UPLOAD_SIZE_MB")
