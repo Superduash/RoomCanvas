@@ -17,6 +17,8 @@ IGNORE_DIRS = {
     "dist", "build", ".next", ".turbo", ".vite",
     # Test & Python caches
     "__pycache__", ".pytest_cache", "coverage", "htmlcov", ".mypy_cache", ".ruff_cache",
+    # Non-essential folders for LLM reference (tests, migrations, scratch scripts, static public assets)
+    "tests", "migrations", "scripts", "public",
     # Runtime & Local data
     "storage", "logs", "credentials", "branding", ".cache", "tmp", "temp"
 }
@@ -45,7 +47,16 @@ EXCLUDED_FILENAMES = {
     # OS files
     ".DS_Store", "Thumbs.db", "desktop.ini",
     # Prior exports
-    "Backend.txt", "Frontend.txt", "export_output.txt", "code_export.txt", "full_audit_out.txt"
+    "Backend.txt", "Frontend.txt", "export_output.txt", "code_export.txt", "full_audit_out.txt", "Codebase_Reference.txt",
+    # Scratch migration, database inspection, and test helper scripts
+    "inspect_neon.py", "migrate.py", "migrate_defaults.py", "migrate_models.py", "migrate_sqlite.py",
+    "neon_sync.sql", "test_imports.py", "generate-icons.js", "postcss.config.js",
+    ".prettierrc", ".eslintrc.cjs", "alembic.ini", "pytest.ini", "requirements-dev.txt",
+    "render.env", "vercel.env", "roomcanvas.log", "polish.md",
+    # Static legal/marketing/boilerplate pages & types (unnecessary for architecture reference)
+    "AboutPage.tsx", "TermsPage.tsx", "PrivacyPage.tsx", "ContactPage.tsx",
+    "ForgotPasswordPage.tsx", "ResetPasswordPage.tsx", "AuthActionPage.tsx", "NotFoundPage.tsx",
+    "declarations.d.ts", "vite-env.d.ts"
 }
 
 # Explicitly allowed root files to share in reference exports
@@ -94,6 +105,14 @@ def get_project_files():
             # Exclude binary / media / font extensions
             if file_path.suffix.lower() in EXCLUDED_EXTENSIONS:
                 continue
+
+            # Exclude trivial/empty __init__.py files (< 40 bytes)
+            if name == "__init__.py":
+                try:
+                    if file_path.stat().st_size < 40:
+                        continue
+                except OSError:
+                    pass
 
             try:
                 rel_path = str(file_path.relative_to(project_root)).replace("\\", "/")
