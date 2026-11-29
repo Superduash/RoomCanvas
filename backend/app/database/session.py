@@ -55,7 +55,12 @@ if not _is_sqlite:
         "pool_timeout": 30,
     }
     if _is_pooler:
-        _engine_kwargs["connect_args"] = {"statement_cache_size": 0}
+        from uuid import uuid4
+        _engine_kwargs["connect_args"] = {
+            "statement_cache_size": 0,
+            "prepared_statement_cache_size": 0,
+            "prepared_statement_name_func": lambda: f"__asyncpg_{uuid4()}__",
+        }
 
 engine = create_async_engine(
     _make_async_url(settings.DATABASE_URL),

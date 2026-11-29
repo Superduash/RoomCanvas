@@ -9,7 +9,7 @@ from app.database.session import get_db
 from app.repositories.generation_repository import GenerationRepository
 from app.services.refinement_service import RefinementService
 from app.schemas.generation import RefineRequest, RefineResponse
-from app.cache import invalidate_generation_cache
+from app.cache import invalidate_history_cache
 from app.middleware.rate_limit import RateLimiter
 from app.auth.dependencies import get_current_user
 from app.database.models import User
@@ -60,7 +60,7 @@ async def refine_design(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    repository = GenerationRepository(db)
+    repository = GenerationRepository(db, user_id=current_user.id)
     service = RefinementService(repository)
     
     # 1. Prepare child row
@@ -71,15 +71,14 @@ async def refine_design(
         user_id=current_user.id
     )
     
-    # 2. Invalidate parent and list caches
-    import asyncio
-    asyncio.create_task(asyncio.to_thread(invalidate_generation_cache, request.generation_id, current_user.id))
+    # 2. Invalidate history cache (async safe)
+    from app.cache import invalidate_history_cache
+    invalidate_history_cache(current_user.id)
     
-    # 3. Schedule Replicate task
+    # 3. Schedule refinement task — only 3 args (generation_id, instruction, customization)
     background_tasks.add_task(
         service.run_refinement_task,
         result.id,
-        request.generation_id,
         request.instruction,
         request.customization
     )

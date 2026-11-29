@@ -42,29 +42,47 @@ export interface Variation {
   blurhash?: string | null;
 }
 
-export type GenerationStatus = 'pending' | 'analyzed' | 'completed' | 'failed' | 'failed_analysis';
+export type GenerationStatus = 'pending' | 'analyzed' | 'completed' | 'failed' | 'failed_analysis' | 'cancelled';
+
+export interface EditReport {
+  met: string[];
+  unmet: string[];
+}
 
 export interface GenerationOut {
   id: number;
+  root_id: number | null;
+  project_id: number;
+  title: string | null;
+  favorite: boolean;
+  take: number;
   original_image_path: string;
+  original_width: number | null;
+  original_height: number | null;
   room_type_detected: string | null;
   room_confidence: number | null;
   style: string;
-  redesign_prompt: string;
+  redesign_prompt: string | null;
+  change_summary: string | null;
+  stage_detail: string | null;
   prompt_version: string | null;
   analysis_json: string | null;
   parent_generation_id: number | null;
   provider: string | null;
   provider_version: string | null;
-  model_used: string;
+  model_used: string | null;
   model_version: string | null;
   status: GenerationStatus;
+  stage: string | null;
   error: string | null;
-  error_code?: string | null;
+  error_code: string | null;
+  error_message: string | null;
   processing_time_sec: number;
   selected_variation_id: number | null;
   created_at: string;
   variations: Variation[];
+  prompt_report_json: string | null;
+  edit_report: EditReport | null;
   thumb_url?: string | null;
   medium_url?: string | null;
   width?: number | null;

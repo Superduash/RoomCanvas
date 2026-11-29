@@ -12,8 +12,7 @@ from app.schemas.project import ProjectOut, ProjectDetailsOut
 from app.schemas.generation import GenerationOut
 from pydantic import BaseModel
 from app.cache import (
-    get_cached_history, set_cached_history, invalidate_history_cache,
-    get_cached_generation, set_cached_generation, invalidate_generation_cache,
+    get_cached_history, set_cached_history, invalidate_history_cache, bump_history_version
 )
 from app.auth.dependencies import get_current_user
 from app.database.models import User, Generation
@@ -161,18 +160,12 @@ async def get_generation(
     generation_id: int,
     repo: GenerationRepository = Depends(get_repo),
 ):
-    cached = get_cached_generation(generation_id)
-    if cached is not None:
-        return cached
-
+    # No per-generation cache - always fetch from DB (it's fast and avoids staleness)
     generation = await repo.get_by_id(generation_id)
     if not generation:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
                             detail=f"Generation {generation_id} not found.")
-    serialized = GenerationOut.model_validate(generation).model_dump(mode="json")
-    if generation.status == "completed":
-        set_cached_generation(generation_id, serialized)
-    return serialized
+    return GenerationOut.model_validate(generation)
 
 
 # ── GET /api/generation/{id} ──────────────────────────────────────────────────
@@ -204,7 +197,7 @@ async def select_variation(
 ):
     try:
         generation = await repo.set_selected_variation(generation_id, variation_id)
-        asyncio.create_task(asyncio.to_thread(invalidate_generation_cache, generation_id, repo.user_id))
+        await bump_history_version(repo.user_id)
         return generation
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
@@ -247,7 +240,7 @@ async def rename_generation(
             detail="An unexpected error occurred while renaming the project."
         )
 
-    asyncio.create_task(asyncio.to_thread(invalidate_generation_cache, generation_id, repo.user_id))
+    await bump_history_version(repo.user_id)
     logger.info(f"Renamed Generation id={generation_id} to '{generation.room_type_detected}'")
 
     return generation
@@ -394,9 +387,9 @@ async def delete_generation(
         logger.error(f"Failed to delete generation {generation_id}: {ex}", exc_info=True)
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="An unexpected error occurred while deleting this design.")
 
-    asyncio.create_task(asyncio.to_thread(invalidate_generation_cache, generation_id, repo.user_id))
+    asyncio.create_task(asyncio.to_thread(bump_history_version, repo.user_id))
     if generation.parent_generation_id:
-        asyncio.create_task(asyncio.to_thread(invalidate_generation_cache, generation.parent_generation_id, repo.user_id))
+        asyncio.create_task(asyncio.to_thread(bump_history_version, repo.user_id))
 
     from app.services.storage_service import StorageService
     background_tasks.add_task(lambda: [StorageService.delete_file_if_exists(f) for f in files])
@@ -446,7 +439,7 @@ async def delete_refinement(
             detail="An unexpected error occurred while deleting the refinement."
         )
     
-    asyncio.create_task(asyncio.to_thread(invalidate_generation_cache, generation.parent_generation_id, repo.user_id))
+    asyncio.create_task(asyncio.to_thread(bump_history_version, repo.user_id))
     
     from app.services.storage_service import StorageService
     background_tasks.add_task(lambda: [StorageService.delete_file_if_exists(f) for f in files])
@@ -513,7 +506,7 @@ async def delete_project(
     # Invalidate cache
     asyncio.create_task(asyncio.to_thread(invalidate_history_cache, repo.user_id))
     for g_id in gen_ids:
-        asyncio.create_task(asyncio.to_thread(invalidate_generation_cache, g_id, repo.user_id))
+        asyncio.create_task(asyncio.to_thread(bump_history_version, repo.user_id))
 
     # Background task to clean up storage
     from app.services.storage_service import StorageService

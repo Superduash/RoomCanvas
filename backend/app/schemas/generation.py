@@ -1,5 +1,5 @@
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator, computed_field
 
 def _resolve_url(v: str | None) -> str | None:
     if not v or v.startswith("http"):
@@ -40,6 +40,10 @@ class VariationOut(BaseModel):
 
 class GenerationOut(BaseModel):
     id: int
+    root_id: int | None = None
+    title: str | None = None
+    favorite: bool = False
+    take: int = 1
     original_image_path: str
     original_width: int | None = None
     original_height: int | None = None
@@ -47,6 +51,8 @@ class GenerationOut(BaseModel):
     room_confidence: float | None = None
     style: str
     redesign_prompt: str | None = None
+    change_summary: str | None = None
+    stage_detail: str | None = None
     prompt_version: str | None = None
     analysis_json: str | None = None
     parent_generation_id: int | None = None
@@ -63,8 +69,30 @@ class GenerationOut(BaseModel):
     selected_variation_id: int | None = None
     created_at: datetime
     variations: list[VariationOut] = []
+    prompt_report_json: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+    @computed_field  # type: ignore[misc]
+    @property
+    def project_id(self) -> int:
+        """Always a valid integer — root_id for edits, id for the root itself."""
+        return self.root_id or self.id
+
+    @computed_field  # type: ignore[misc]
+    @property
+    def edit_report(self) -> dict | None:
+        """Parse prompt_report_json into {met, unmet} for the frontend."""
+        if not self.prompt_report_json:
+            return None
+        try:
+            import json
+            data = json.loads(self.prompt_report_json)
+            if "met" in data or "unmet" in data:
+                return {"met": data.get("met", []), "unmet": data.get("unmet", [])}
+            return None
+        except Exception:
+            return None
 
     @field_validator("original_image_path")
     @classmethod

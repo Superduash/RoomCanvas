@@ -19,8 +19,8 @@ class User(Base):
     active_text_provider: Mapped[str | None] = mapped_column(String, nullable=True, default="gemini")
     active_image_provider: Mapped[str | None] = mapped_column(String, nullable=True, default="replicate")
     theme_preference: Mapped[str] = mapped_column(String, default="system", nullable=False)
-    email_notifications: Mapped[bool] = mapped_column(Integer, default=1, nullable=False) # SQLite uses Integer for boolean
-    profile_completed: Mapped[bool] = mapped_column(Integer, default=0, nullable=False)
+    email_notifications: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1", nullable=False)
+    profile_completed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
     preferences_json: Mapped[str | None] = mapped_column(String, nullable=True)
     currency: Mapped[str | None] = mapped_column(String, nullable=True)
     units: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -42,6 +42,8 @@ class Generation(Base):
 
     __table_args__ = (
         Index('ix_generations_user_status', 'user_id', 'status', 'created_at'),
+        Index('ix_generations_parent', 'parent_generation_id'),
+        Index('ix_generations_root_status', 'root_id', 'status'),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -73,6 +75,7 @@ class Generation(Base):
     model_version: Mapped[str | None] = mapped_column(String, nullable=True)
     status: Mapped[str] = mapped_column(String, default="completed", nullable=False)
     stage: Mapped[str | None] = mapped_column(String, nullable=True)
+    stage_detail: Mapped[str | None] = mapped_column(String, nullable=True)
     stage_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error: Mapped[str | None] = mapped_column(String, nullable=True)
     error_code: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -117,6 +120,10 @@ class Generation(Base):
 
 class Variation(Base):
     __tablename__ = "variations"
+
+    __table_args__ = (
+        Index('ix_variations_generation_id', 'generation_id'),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     generation_id: Mapped[int] = mapped_column(

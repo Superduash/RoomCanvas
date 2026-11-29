@@ -37,6 +37,7 @@ import { toast } from '../lib/toast';
 import { getFriendlyApiError, getGenerationErrorInfo } from '../utils/errors';
 import { CopyDetailsButton } from '../components/common/CopyDetailsButton';
 import { formatStyleName, getProjectDisplayTitle } from '../utils/formatters';
+import { toId } from '../utils/ids';
 
 type ViewMode = 'compare' | 'side-by-side' | 'generated';
 
@@ -44,11 +45,9 @@ export function ResultsPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const id = projectId ? parseInt(projectId, 10) : null;
-  // Guard against NaN (bad URL param) — treat as null so the query never fires
-  const safeId = id !== null && !isNaN(id) ? id : null;
+  const safeId = toId(projectId);
   const versionParam = searchParams.get('v');
-  const requestedVersionId = versionParam ? parseInt(versionParam, 10) : null;
+  const requestedVersionId = toId(versionParam);
 
   const setActiveGenerationId = useUIStore((s) => s.setActiveGenerationId);
   const lastCustomizationMap = useUIStore((s) => s.lastCustomization);

@@ -24,8 +24,6 @@ from app.utils.image_utils import resize_for_upload
 
 logger = logging.getLogger(__name__)
 
-_REMOVAL_KEYWORDS = ("remove", "delete", "get rid of", "take out", "take away", "eliminate")
-
 
 class RefinementService:
     def __init__(self, repository: GenerationRepository):
@@ -89,7 +87,6 @@ class RefinementService:
     async def run_refinement_task(
         self,
         generation_id: int,
-        parent_image_path: str,
         instruction: str | None,
         customization=None,
     ):
@@ -112,6 +109,24 @@ class RefinementService:
                 provider, is_platform = await get_image_provider(session, generation.user_id)
                 prov_name = provider.__class__.__name__.replace("Provider", "").lower()
 
+                # Resolve base image from parent's selected/latest variation
+                parent = await session.get(Generation, generation.parent_generation_id)
+                if not parent:
+                    raise InferenceServiceError(f"Parent generation not found for id={generation.parent_generation_id}", 404)
+                # Eagerly load variations if not loaded
+                from sqlalchemy.orm import selectinload
+                from sqlalchemy import select as sa_select
+                from app.database.models import Variation as VariationModel
+                parent_variations_stmt = sa_select(VariationModel).where(VariationModel.generation_id == parent.id)
+                parent_variations = list((await session.execute(parent_variations_stmt)).scalars().all())
+                if parent.selected_variation_id:
+                    base_variation = next((v for v in parent_variations if v.id == parent.selected_variation_id), None)
+                else:
+                    base_variation = max(parent_variations, key=lambda v: v.id) if parent_variations else None
+                if not base_variation:
+                    raise InferenceServiceError(f"Parent generation id={parent.id} has no completed variations to refine", 500)
+                parent_image_path = base_variation.image_path
+
                 image = await StorageService.download_image_as_pil(parent_image_path)
                 image_bytes = resize_for_upload(image)
                 orig_w, orig_h = image.size
@@ -123,8 +138,7 @@ class RefinementService:
                     except Exception:
                         opts = from_legacy_customization(customization, generation.style)
 
-                is_removal = bool(instruction and any(kw in instruction.lower() for kw in _REMOVAL_KEYWORDS))
-                built = build_refine_prompt(prov_name, instruction, opts=opts, is_removal=is_removal)
+                built = build_refine_prompt(prov_name, instruction, opts=opts)
                 generation.prompt_text = built.text
                 generation.prompt_version = built.version
                 generation.prompt_report_json = json.dumps({"applied": built.applied, "dropped": built.dropped, "words": built.words})
@@ -150,9 +164,6 @@ class RefinementService:
                 if fresh and fresh.status == "cancelled":
                     return
 
-                if is_platform and generation.user_id:
-                    record_platform_success(generation.user_id)
-
                 generation.stage = "saving"
                 generation.stage_started_at = datetime.now(timezone.utc)
                 await session.commit()
@@ -162,6 +173,10 @@ class RefinementService:
                     raw_result_bytes, prefix="generated", target_width=orig_w, target_height=orig_h
                 )
                 await repo.add_variations(generation.id, [{**saved_files, "seed": seed_used}])
+
+                # Only record platform cap after image is saved successfully
+                if is_platform and generation.user_id:
+                    record_platform_success(generation.user_id)
 
                 elapsed = round(time.perf_counter() - t0, 2)
                 generation.processing_time_sec = elapsed
@@ -175,7 +190,11 @@ class RefinementService:
                 logger.info(f"Refinement id={generation.id} done ({elapsed}s)")
 
             except Exception as e:
-                mapped = map_provider_error(e, "gemini", "", "image") if not isinstance(e, ProviderAppError) else e
+                if isinstance(e, ProviderAppError):
+                    mapped = e
+                else:
+                    logger.error(f"Refinement id={generation_id} non-provider error", exc_info=True)
+                    mapped = map_provider_error(e, "gemini", "", "image")
                 logger.error(f"Refinement id={generation_id} failed [{mapped.code}]: {mapped.detail}")
                 generation.status = "failed"
                 generation.error_code = mapped.code
@@ -184,4 +203,7 @@ class RefinementService:
                 generation.error = mapped.user_message
                 await session.commit()
             finally:
-                invalidate_history_cache(generation.user_id)
+                try:
+                    invalidate_history_cache(generation.user_id)
+                except Exception:
+                    pass

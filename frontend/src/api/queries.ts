@@ -130,14 +130,24 @@ export function useProjectTimeline(projectId: number | null) {
     queryKey: ['project_timeline', projectId],
     queryFn: () => api.get<ProjectDetails>(`/projects/${projectId}`),
     enabled: projectId !== null,
-    staleTime: 30000,
-    refetchOnMount: true,
-    retry: (failureCount, error) => {
-      // Allow retries for transient errors, but not for 404s
-      if ((error as any)?.response?.status === 404) return false;
-      return failureCount < 3;
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchIntervalInBackground: true,
+    refetchInterval: (query) => {
+      const tl = query.state.data?.timeline;
+      const inFlight = tl?.some(g => g.status === 'pending' || g.status === 'analyzed');
+      if (!inFlight) return false;
+      const n = query.state.dataUpdateCount;
+      return n < 15 ? 1500 : n < 40 ? 3000 : 6000;
     },
-    retryDelay: (attempt) => Math.min(600 * (attempt + 1), 2000), // 600ms, 1.2s, 1.8s
+    retry: (failureCount, error) => {
+      // Don't retry on 400, 401, 403, 404, 422
+      if (error instanceof ApiError && [400, 401, 403, 404, 422].includes(error.status)) {
+        return false;
+      }
+      return failureCount < 2;
+    },
+    retryDelay: (attempt) => Math.min(600 * (attempt + 1), 2000),
   });
 }
 

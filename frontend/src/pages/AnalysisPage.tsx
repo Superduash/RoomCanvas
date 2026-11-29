@@ -51,28 +51,22 @@ export function AnalysisPage() {
     if (hasNavigated.current) return;
     hasNavigated.current = true;
     
-    logger.info('Generation completed. Invalidating caches and navigating.');
+    // Validate project_id before navigation
+    const pid = gen.project_id;
+    if (!Number.isFinite(pid) || pid <= 0) {
+      logger.error('Generation completed with invalid project_id:', gen);
+      setWorkflowState('ERROR');
+      setGenerateError('Could not navigate to results - invalid project ID');
+      setIsGenerating(false);
+      return;
+    }
+    
+    logger.info(`Generation completed. Project ID: ${pid}`);
     setIsGenerating(false);
     
+    // Invalidate queries and navigate
     await queryClient.invalidateQueries({ queryKey: ['history'] });
-    if (gen.project_id) {
-      await queryClient.invalidateQueries({ queryKey: ['project_timeline', gen.project_id] });
-    }
-    
-    // Prefetch the project timeline (the exact key ResultsPage uses) before navigating
-    if (gen.project_id) {
-      await queryClient.prefetchQuery({
-        queryKey: ['project_timeline', gen.project_id],
-        queryFn: () => api.get(`/projects/${gen.project_id}`),
-      });
-    }
-    
-    // Small buffer to avoid a race with eventual-consistency on the just-completed write
-    await new Promise((r) => setTimeout(r, 300));
-    
-    setWorkflowState('COMPLETE');
-    // Important: Route to the project ID, not the generation ID!
-    navigate(`/results/${gen.project_id}`, { replace: true });
+    navigate(`/results/${pid}`, { replace: true });
   }, [navigate, queryClient, setIsGenerating]);
 
   const { generation, isPending, isCompleted, isFailed } = usePollGeneration(generationId, handleGenerationComplete);

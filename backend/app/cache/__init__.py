@@ -1,16 +1,15 @@
 """
-cache.py — In-memory application-level cache.
+cache.py — In-memory application-level cache with version-based invalidation.
 
 Three layers of caching:
 1. Static data (styles, config) — computed once at import time, never changes.
-2. GET /api/history — LRU cache with a short TTL so repeated list requests
-   don't hit SQLite on every render, but mutations (generate/refine/delete)
-   always invalidate the slot.
-3. Individual Generation rows — LRU cache keyed by ID, invalidated on write.
+2. GET /api/history — Versioned cache so a single version bump invalidates all limits.
+3. Individual Generation rows — Removed (DB query is cheap and caused staleness issues).
 """
 import time
 import logging
 import json
+import asyncio
 from threading import Lock
 from typing import Any
 
@@ -54,18 +53,70 @@ def get_cached_config(max_upload_mb: int) -> dict:
     return cached_json("config:v3", 3600, compute_fn)
 
 
-# ── TTL cache for history list ─────────────────────────────────────────────────
-_HISTORY_TTL_SECONDS = 60   # TTL 60s
+# ── Version-stamped history cache ──────────────────────────────────────────────
+_HISTORY_TTL_SECONDS = 60
 _history_cache: dict[str, Any] = {}
+_history_versions: dict[int, int] = {}  # user_id -> version
 _history_lock = Lock()
 
 
-def get_cached_history(user_id: int, limit: int) -> list | None:
-    key = f"history:{user_id}:{limit}"
+async def _safe_redis(fn, *args, default=None, timeout=2):
+    """Wrap Redis calls with try/except and timeout."""
+    if not redis:
+        return default
+    try:
+        result = await asyncio.wait_for(
+            asyncio.to_thread(fn, *args),
+            timeout=timeout
+        )
+        return result
+    except Exception as e:
+        logger.warning(f"Redis call failed: {e}")
+        return default
+
+
+def get_history_version(user_id: int) -> int:
+    """Get current version for user's history cache."""
     if redis:
-        cached = redis.get(key)
-        if cached:
-            return json.loads(cached) if isinstance(cached, str) else cached
+        try:
+            ver = redis.get(f"history_ver:{user_id}")
+            return int(ver) if ver else 1
+        except Exception:
+            pass
+    
+    with _history_lock:
+        return _history_versions.get(user_id, 1)
+
+
+async def bump_history_version(user_id: int) -> None:
+    """Increment version to invalidate all cached history for this user."""
+    if redis:
+        try:
+            await asyncio.to_thread(redis.incr, f"history_ver:{user_id}")
+            logger.debug(f"History version bumped for user {user_id}")
+        except Exception as e:
+            logger.warning(f"Failed to bump history version in Redis: {e}")
+            # Fall through to in-memory
+    
+    with _history_lock:
+        _history_versions[user_id] = _history_versions.get(user_id, 1) + 1
+        # Clear in-memory cache for this user
+        keys_to_delete = [k for k in _history_cache.keys() if k.startswith(f"history:{user_id}:")]
+        for k in keys_to_delete:
+            del _history_cache[k]
+
+
+def get_cached_history(user_id: int, limit: int) -> list | None:
+    ver = get_history_version(user_id)
+    key = f"history:{user_id}:v{ver}:{limit}"
+    
+    if redis:
+        try:
+            cached = redis.get(key)
+            if cached:
+                return json.loads(cached) if isinstance(cached, str) else cached
+        except Exception:
+            pass
         return None
 
     with _history_lock:
@@ -76,74 +127,32 @@ def get_cached_history(user_id: int, limit: int) -> list | None:
 
 
 def set_cached_history(user_id: int, limit: int, data: list) -> None:
-    key = f"history:{user_id}:{limit}"
+    ver = get_history_version(user_id)
+    key = f"history:{user_id}:v{ver}:{limit}"
+    
     if redis:
-        redis.set(key, json.dumps(data), ex=_HISTORY_TTL_SECONDS)
-        return
+        try:
+            redis.set(key, json.dumps(data), ex=_HISTORY_TTL_SECONDS)
+            return
+        except Exception:
+            pass
 
     with _history_lock:
         _history_cache[key] = {"data": data, "ts": time.monotonic()}
 
 
 def invalidate_history_cache(user_id: int = None) -> None:
-    """Call after any mutation (generate, refine, delete, select-variation)."""
-    if redis:
-        if user_id:
-            # Need to delete all limits for this user (usually just 50, but let's be safe)
-            # In Upstash Redis, keys pattern deletion requires script or multiple deletes.
-            # We'll just delete the known limits we use (50) to keep it fast and sync.
-            redis.delete(f"history:{user_id}:50")
-            redis.delete(f"history:{user_id}:100")
+    """Call after any mutation (generate, refine, delete, select-variation).
+    Use bump_history_version for async contexts."""
+    if user_id is None:
         return
-
+    
+    # Synchronous fallback - just bump in-memory
     with _history_lock:
-        if user_id:
-            keys_to_delete = [k for k in _history_cache.keys() if k.startswith(f"history:{user_id}:")]
-            for k in keys_to_delete:
-                del _history_cache[k]
-        else:
-            _history_cache.clear()
+        _history_versions[user_id] = _history_versions.get(user_id, 1) + 1
+        keys_to_delete = [k for k in _history_cache.keys() if k.startswith(f"history:{user_id}:")]
+        for k in keys_to_delete:
+            del _history_cache[k]
+    
     logger.debug(f"History cache invalidated for user {user_id}")
 
-
-# ── Per-generation row cache ───────────────────────────────────────────────────
-_GEN_TTL_SECONDS = 60
-_gen_cache: dict[int, Any] = {}
-_gen_lock = Lock()
-
-
-def get_cached_generation(generation_id: int) -> Any | None:
-    key = f"generation:{generation_id}"
-    if redis:
-        cached = redis.get(key)
-        if cached:
-            return json.loads(cached) if isinstance(cached, str) else cached
-        return None
-
-    with _gen_lock:
-        slot = _gen_cache.get(generation_id)
-        if slot and (time.monotonic() - slot["ts"]) < _GEN_TTL_SECONDS:
-            return slot["data"]
-    return None
-
-
-def set_cached_generation(generation_id: int, data: Any) -> None:
-    key = f"generation:{generation_id}"
-    if redis:
-        redis.set(key, json.dumps(data), ex=_GEN_TTL_SECONDS)
-        return
-
-    with _gen_lock:
-        _gen_cache[generation_id] = {"data": data, "ts": time.monotonic()}
-
-
-def invalidate_generation_cache(generation_id: int, user_id: int = None) -> None:
-    key = f"generation:{generation_id}"
-    if redis:
-        redis.delete(key)
-    else:
-        with _gen_lock:
-            _gen_cache.pop(generation_id, None)
-    
-    if user_id:
-        invalidate_history_cache(user_id)

@@ -38,19 +38,21 @@ async def _self_ping_loop():
 
 
 async def _sweep_stuck_jobs_once() -> None:
-    """Mark pending/analyzed generations older than 10 minutes as failed/TIMEOUT (JB-03)."""
+    """Mark pending/analyzed generations older than 6 minutes as failed/TIMEOUT. Use stage_started_at with fallback to created_at."""
     from datetime import datetime, timezone, timedelta
-    from sqlalchemy import select
+    from sqlalchemy import select, or_
     from app.database.session import AsyncSessionLocal
     from app.database.models import Generation
-    from app.cache import invalidate_history_cache
 
-    cutoff = datetime.now(timezone.utc) - timedelta(minutes=10)
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=6)
     try:
         async with AsyncSessionLocal() as session:
             stmt = select(Generation).where(
                 Generation.status.in_(["pending", "analyzed"]),
-                Generation.created_at < cutoff,
+                or_(
+                    Generation.stage_started_at < cutoff,
+                    (Generation.stage_started_at.is_(None)) & (Generation.created_at < cutoff)
+                ),
             )
             stuck = list((await session.execute(stmt)).scalars().all())
             if not stuck:
@@ -64,8 +66,13 @@ async def _sweep_stuck_jobs_once() -> None:
                 if g.user_id:
                     user_ids.add(g.user_id)
             await session.commit()
+            # Invalidate cache for affected users
             for uid in user_ids:
-                invalidate_history_cache(uid)
+                try:
+                    from app.cache import bump_history_version
+                    await bump_history_version(uid)
+                except Exception:
+                    pass
             logger.warning(f"Sweeper marked {len(stuck)} stuck generation(s) as TIMEOUT.")
     except Exception as exc:
         logger.debug(f"Sweeper pass skipped: {exc}")
@@ -75,6 +82,46 @@ async def _sweeper_loop():
     while True:
         await asyncio.sleep(120)
         await _sweep_stuck_jobs_once()
+
+async def _recover_crashed_jobs() -> None:
+    """On startup, mark any pending generation whose stage_started_at is older than 2 minutes as failed/TIMEOUT.
+    A restart kills in-process BackgroundTasks."""
+    from datetime import datetime, timezone, timedelta
+    from sqlalchemy import select, or_
+    from app.database.session import AsyncSessionLocal
+    from app.database.models import Generation
+
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=2)
+    try:
+        async with AsyncSessionLocal() as session:
+            stmt = select(Generation).where(
+                Generation.status == "pending",
+                or_(
+                    Generation.stage_started_at < cutoff,
+                    (Generation.stage_started_at.is_(None)) & (Generation.created_at < cutoff)
+                ),
+            )
+            crashed = list((await session.execute(stmt)).scalars().all())
+            if not crashed:
+                return
+            user_ids = set()
+            for g in crashed:
+                g.status = "failed"
+                g.error_code = "TIMEOUT"
+                g.error_message = "Server restarted while processing. Try again."
+                g.error = g.error_message
+                if g.user_id:
+                    user_ids.add(g.user_id)
+            await session.commit()
+            for uid in user_ids:
+                try:
+                    from app.cache import bump_history_version
+                    await bump_history_version(uid)
+                except Exception:
+                    pass
+            logger.info(f"Startup recovery marked {len(crashed)} crashed job(s) as TIMEOUT.")
+    except Exception as exc:
+        logger.debug(f"Startup recovery skipped: {exc}")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -142,11 +189,9 @@ async def lifespan(app: FastAPI):
     from app.auth.firebase_admin_init import is_firebase_available
     firebase_status = "✓ Firebase Admin Ready" if is_firebase_available() else "⚠ Firebase Admin Not Configured (Auth Disabled)"
     
-    from app.routers.health import verify_provider_keys
-    provider_status = await verify_provider_keys()
-    
-    gemini_status = f"✓ Gemini Provider ({provider_status.get('gemini')})" if provider_status.get("gemini") == "valid" else f"⚠ Gemini Provider ({provider_status.get('gemini')})"
-    replicate_status = f"✓ Replicate Provider ({provider_status.get('replicate')})" if provider_status.get("replicate") == "valid" else f"⚠ Replicate Provider ({provider_status.get('replicate')})"
+    # Provider status is shown but not verified at startup (no network calls that block)
+    gemini_status = "✓ Gemini Provider (configured)"
+    replicate_status = "✓ Replicate Provider (configured)"
 
     banner = f"""
 ══════════════════════════════════════════════
@@ -177,9 +222,10 @@ Mode: {"Development" if settings.DEBUG else "Production"}
         except Exception:
             pass
 
+    # Recover crashed jobs from previous restart
+    await _recover_crashed_jobs()
 
-
-    await _sweep_stuck_jobs_once()
+    # Start background tasks (non-blocking)
     ping_task = asyncio.create_task(_self_ping_loop())
     sweeper_task = asyncio.create_task(_sweeper_loop())
 
@@ -232,9 +278,9 @@ async def access_log_middleware(request: Request, call_next):
         err_response.headers["X-Process-Time"] = f"{elapsed_ms:.1f}ms"
         # Inject CORS so the frontend can read the JSON error body
         origin = request.headers.get("origin")
-        if origin and (origin in _origins or "*" in _origins):
+        if origin and _origin_allowed(origin):
             err_response.headers["Access-Control-Allow-Origin"] = origin
-            err_response.headers["Access-Control-Allow-Credentials"] = "true"
+            err_response.headers["Vary"] = "Origin"
         return err_response
 
     elapsed_ms = (time.perf_counter() - start) * 1000
@@ -248,6 +294,10 @@ async def access_log_middleware(request: Request, call_next):
         method = f"{request.method: <6}"
         path = f"{request.url.path: <20}"
         logger.info(f"{method} {path} {response.status_code}   {elapsed_ms:.0f}ms")
+        
+        # Add Cache-Control: no-store for all API JSON responses except /styles and /config
+        if request.url.path not in ["/api/styles", "/api/config"]:
+            response.headers["Cache-Control"] = "no-store"
 
     # Security Headers
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -263,7 +313,16 @@ async def access_log_middleware(request: Request, call_next):
     return response
 
 # ── CORS ──────────────────────────────────────────────────────────────────────
+import re
 _origins = [o.strip().rstrip('/') for o in settings.ALLOWED_ORIGINS.split(",") if o.strip()]
+_origin_re = re.compile(settings.ALLOWED_ORIGIN_REGEX) if settings.ALLOWED_ORIGIN_REGEX else None
+
+def _origin_allowed(origin: str | None) -> bool:
+    """Check if the origin is allowed by exact match or regex."""
+    if not origin:
+        return False
+    return origin in _origins or (_origin_re and _origin_re.fullmatch(origin) is not None)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_origins,
@@ -298,10 +357,11 @@ app.include_router(me.router,       prefix="/api")
 
 # ── Global Exception Handlers ─────────────────────────────────────────────────
 def _inject_cors_headers(request: Request, response: JSONResponse) -> JSONResponse:
+    """Inject CORS headers if the origin is allowed."""
     origin = request.headers.get("origin")
-    if origin and (origin in _origins or "*" in _origins):
+    if origin and _origin_allowed(origin):
         response.headers["Access-Control-Allow-Origin"] = origin
-        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Vary"] = "Origin"
     return response
 
 def _format_error(code: str, message: str) -> dict:

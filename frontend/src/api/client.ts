@@ -74,6 +74,11 @@ export async function getAuthHeader(): Promise<Record<string, string>> {
 }
 
 async function safeFetch<T>(method: string, path: string, options: RequestInit, timeoutMs = 45_000): Promise<T> {
+  // Last line of defence: reject invalid path segments before making the request
+  if (/\/(NaN|undefined|null)(?=\/|\?|$)/.test(path)) {
+    throw new ApiError('Invalid request path', 400);
+  }
+  
   const start = performance.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
