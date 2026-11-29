@@ -45,6 +45,8 @@ export function ResultsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const id = projectId ? parseInt(projectId, 10) : null;
+  // Guard against NaN (bad URL param) — treat as null so the query never fires
+  const safeId = id !== null && !isNaN(id) ? id : null;
   const versionParam = searchParams.get('v');
   const requestedVersionId = versionParam ? parseInt(versionParam, 10) : null;
 
@@ -61,7 +63,7 @@ export function ResultsPage() {
   const { data: activeTextProvider } = useActiveTextProvider();
 
   // Fetch the entire project timeline
-  const { data: projectDetails, isLoading, isError } = useProjectTimeline(id);
+  const { data: projectDetails, isLoading, isError } = useProjectTimeline(safeId);
 
   // Determine the active generation based on URL param or default to latest
   const activeGeneration = useMemo(() => {
@@ -131,6 +133,20 @@ export function ResultsPage() {
 
   if (isLoading) {
     return <ResultsSkeleton />;
+  }
+
+  // Bad URL param (NaN or missing ID) — redirect to history
+  if (!safeId) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] px-6 text-center page-enter">
+        <div className="h-16 w-16 rounded-2xl bg-surface-alt border border-border flex items-center justify-center mb-6 shadow-sm">
+          <AlertTriangle className="h-7 w-7 text-text-tertiary" />
+        </div>
+        <h1 className="text-xl font-semibold text-text-primary mb-2">Invalid project</h1>
+        <p className="text-base text-text-secondary mb-8">This link doesn't point to a valid project.</p>
+        <Link to="/history"><Button variant="primary" size="lg">Back to History</Button></Link>
+      </div>
+    );
   }
 
   // Only show the error screen when we're certain it's a real error (confirmed by React Query
@@ -220,6 +236,8 @@ export function ResultsPage() {
 
 
   const projectTitle = getProjectDisplayTitle(project.room_type_detected, activeGeneration.analysis_json);
+  // True when we have no real title yet (still generating / analysis pending)
+  const titleIsPending = projectTitle === 'Untitled Design' && (activeGeneration.status === 'pending' || activeGeneration.status === 'analyzed');
 
   const handleRenameProject = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -266,7 +284,7 @@ export function ResultsPage() {
           </Link>
           <span className="text-text-tertiary">/</span>
           <span className="text-sm font-medium text-text-primary truncate">
-            {projectTitle}
+            {titleIsPending ? <Skeleton className="h-4 w-32 inline-block" /> : projectTitle}
           </span>
         </div>
 
@@ -396,7 +414,7 @@ export function ResultsPage() {
               </div>
               <div className="flex items-center gap-2.5">
                 <h1 className="text-2xl md:text-3xl font-semibold tracking-tight text-text-primary">
-                  {projectTitle}
+                  {titleIsPending ? <Skeleton className="h-9 w-56 inline-block" /> : projectTitle}
                 </h1>
                 <button
                   type="button"
@@ -543,7 +561,7 @@ export function ResultsPage() {
             </div>
 
             {/* Context for what was generated */}
-            {isRefinement && (
+            {isRefinement && activeGeneration.redesign_prompt?.trim() && (
               <div className="mb-4 rounded-xl border border-accent/20 bg-accent-subtle p-4">
                 <p className="text-xs font-semibold uppercase tracking-widest text-accent mb-2">Current Edit</p>
                 <p className="text-sm text-text-primary leading-relaxed text-lg italic">&ldquo;{activeGeneration.redesign_prompt}&rdquo;</p>
@@ -616,9 +634,14 @@ export function ResultsPage() {
                     />
                   ) : null}
 
-                  {caps.budget ? (
+                  {caps.budget && (analysisData.budget_summary?.grand_total?.max ?? 0) > 0 ? (
                     <BudgetCard
                       summary={analysisData.budget_summary}
+                      items={[...(analysisData.movable_objects || []), ...(analysisData.built_in_objects || [])]}
+                      fallbackEstimate={(analysisData as any).estimated_budget_range}
+                    />
+                  ) : caps.budget && (analysisData as any).estimated_budget_range ? (
+                    <BudgetCard
                       items={[...(analysisData.movable_objects || []), ...(analysisData.built_in_objects || [])]}
                       fallbackEstimate={(analysisData as any).estimated_budget_range}
                     />
