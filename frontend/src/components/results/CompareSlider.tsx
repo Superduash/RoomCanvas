@@ -168,7 +168,6 @@ export function CompareSlider({
       updateDOM(50);
       setPercent(50);
       setIsRevealing(false);
-      hasPlayedReveal.current = true;
       return;
     }
 
@@ -179,9 +178,9 @@ export function CompareSlider({
     const REVEAL_END = 0;      // Wipe all the way to left (Redesigned fully visible)
     const FINAL = 50;          // Settle at center for comparison
 
-    const WIPE_DURATION = 1600;    // Slow, premium wipe from right to left (2.0s)
-    const SETTLE_DURATION = 800;  // Smooth settle to center (1.0s)
-    const PAUSE_AT_END = 300;      // Brief pause at full reveal before settling
+    const WIPE_DURATION = 1200;    // Fast premium wipe (1.2s)
+    const SETTLE_DURATION = 600;   // Quick settle (600ms)
+    const PAUSE_AT_END = 200;      // Brief pause
 
     const TOTAL_MS = WIPE_DURATION + PAUSE_AT_END + SETTLE_DURATION;
 
@@ -193,7 +192,7 @@ export function CompareSlider({
       const elapsed = now - startTime;
 
       if (elapsed < WIPE_DURATION) {
-        // Phase 1: Smooth wipe from left (0) to right (100) to reveal redesigned image
+        // Phase 1: Smooth wipe from right to left to reveal redesigned image
         const t = elapsed / WIPE_DURATION;
         const eased = easeInOutQuart(t);
         const current = START + (REVEAL_END - START) * eased;
@@ -215,7 +214,6 @@ export function CompareSlider({
         updateDOM(FINAL);
         setPercent(FINAL);
         setIsRevealing(false);
-        hasPlayedReveal.current = true;
         rafId.current = null;
       }
     }
@@ -225,15 +223,9 @@ export function CompareSlider({
 
   // Trigger reveal animation when image loads — only once per src change
   useEffect(() => {
-    if (afterLoaded && !hasPlayedReveal.current) {
+    if (afterLoaded && !hasPlayedReveal.current && afterSrc) {
       hasPlayedReveal.current = true;
-      if (!prefersReducedMotion.current) {
-        runRevealAnimation();
-      } else {
-        updateDOM(50);
-        setPercent(50);
-        setIsRevealing(false);
-      }
+      runRevealAnimation();
     }
 
     return () => {
@@ -242,7 +234,7 @@ export function CompareSlider({
         rafId.current = null;
       }
     };
-  }, [afterLoaded, runRevealAnimation, updateDOM]);
+  }, [afterLoaded, afterSrc, runRevealAnimation]);
 
   // Reset state when image source changes (new generation)
   useEffect(() => {
