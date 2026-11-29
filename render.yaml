@@ -6,8 +6,7 @@ services:
     plan: free
     rootDir: backend
     buildCommand: "pip install -r requirements.txt"
-    preDeployCommand: "alembic upgrade head"
-    startCommand: "gunicorn -k uvicorn.workers.UvicornWorker app.main:app --workers 1 --timeout 120 --graceful-timeout 30 --bind 0.0.0.0:$PORT --forwarded-allow-ips='*'"
+    startCommand: "alembic upgrade head && gunicorn -k uvicorn.workers.UvicornWorker app.main:app --workers 1 --timeout 120 --graceful-timeout 30 --bind 0.0.0.0:$PORT --forwarded-allow-ips='*'"
     healthCheckPath: /api/health
     envVars:
       - key: PYTHON_VERSION
