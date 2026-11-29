@@ -122,18 +122,19 @@ export function DesignEditorPanel({ generationId, projectId, disabled, defaultDi
 
     try {
       let result;
-      // If we are refining an already completed generation
+      // If we are refining an already completed generation (creates a child refinement)
+      // Otherwise, creates a new take from the original image (sibling generation)
       if (isRefinement) {
         result = await refine.mutateAsync({
           generation_id: generationId,
-          instruction: hasInstruction ? refinementDraft : undefined,
+          instruction: hasInstruction ? refinementDraft.trim() : undefined,
           customization: hasOptions ? opts : undefined
         });
       } else {
         result = await generate.mutateAsync({
           analysisId: generationId,
           forceNew: true,
-          instruction: hasInstruction ? refinementDraft : undefined,
+          instruction: hasInstruction ? refinementDraft.trim() : undefined,
           customization: hasOptions ? opts : undefined
         });
       }

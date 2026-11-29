@@ -240,8 +240,12 @@ export function BudgetCard({ summary, items, fallbackEstimate }: BudgetCardProps
       {summary?.grand_total && (
         <div className="flex gap-4 text-xs font-medium text-text-tertiary">
         <span>Required: ${summary.required_purchase_total?.min ?? 0}–${summary.required_purchase_total?.max ?? 0}</span>
-        <span>•</span>
-        <span>Optional: ${summary.optional_upgrade_total?.min ?? 0}–${summary.optional_upgrade_total?.max ?? 0}</span>
+        {(summary.optional_upgrade_total?.min > 0 || summary.optional_upgrade_total?.max > 0) && (
+          <>
+            <span>•</span>
+            <span>Optional: ${summary.optional_upgrade_total.min}–${summary.optional_upgrade_total.max}</span>
+          </>
+        )}
         </div>
       )}
       

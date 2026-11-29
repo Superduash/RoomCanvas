@@ -465,13 +465,23 @@ export function ResultsPage() {
           </div>
 
           {/* Image display */}
-          <div className="bg-surface rounded-2xl border border-border shadow-sm p-2">
+          <motion.div 
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.6, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
+            className="bg-surface rounded-2xl border border-border shadow-sm p-2"
+          >
             {!isCompleted && !isFailed ? (
               <RegeneratingState isCompleted={isCompleted} isFailed={isFailed} />
             ) : isCompleted && variation ? (
               <>
                 {viewMode === 'compare' && (
-                  <div className="rounded-xl overflow-hidden">
+                  <motion.div 
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ duration: 0.4, delay: 0.2 }}
+                    className="rounded-xl overflow-hidden"
+                  >
                     <Suspense fallback={<CompareSliderSkeleton />}>
                       <CompareSlider
                         key={generatedSrc}
@@ -482,10 +492,15 @@ export function ResultsPage() {
                         objectFit="contain"
                       />
                     </Suspense>
-                  </div>
+                  </motion.div>
                 )}
                 {viewMode === 'side-by-side' && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <motion.div 
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ duration: 0.4, delay: 0.2 }}
+                    className="grid grid-cols-1 md:grid-cols-2 gap-4"
+                  >
                     <div className="rounded-xl overflow-hidden relative bg-surface-alt/40 flex items-center justify-center aspect-[4/3] sm:aspect-[16/10] w-full">
                       <span className="absolute top-3 left-3 z-10 bg-surface/90 backdrop-blur-md px-3 py-1.5 text-xs font-semibold tracking-wide uppercase rounded-full shadow-sm">Before</span>
                       <img src={originalSrc} alt="Original room" className="w-full h-full object-contain object-center" fetchPriority="high" decoding="async" />
@@ -494,12 +509,17 @@ export function ResultsPage() {
                       <span className="absolute top-3 right-3 z-10 bg-surface/90 backdrop-blur-md px-3 py-1.5 text-xs font-semibold tracking-wide uppercase rounded-full shadow-sm">After</span>
                       <img src={generatedSrc} alt="Redesigned room" className="w-full h-full object-contain object-center" loading="eager" fetchPriority="high" decoding="async" />
                     </div>
-                  </div>
+                  </motion.div>
                 )}
                 {viewMode === 'generated' && (
-                  <div className="rounded-xl overflow-hidden bg-surface-alt/40 flex items-center justify-center">
+                  <motion.div 
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ duration: 0.4, delay: 0.2 }}
+                    className="rounded-xl overflow-hidden bg-surface-alt/40 flex items-center justify-center"
+                  >
                     <img src={generatedSrc} alt="Redesigned room" className="w-full h-auto max-h-[75vh] object-contain" loading="eager" fetchPriority="high" decoding="async" />
-                  </div>
+                  </motion.div>
                 )}
               </>
             ) : (
@@ -508,7 +528,7 @@ export function ResultsPage() {
                 <img src={originalSrc} alt="Original room" className="w-full h-auto max-h-[75vh] object-contain" fetchPriority="high" decoding="async" />
               </div>
             )}
-          </div>
+          </motion.div>
 
           {/* Timeline UI */}
           {timeline.length > 1 && (
