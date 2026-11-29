@@ -12,6 +12,17 @@
   margin-bottom: 4px;
 }
 
+/* Kill the native focus ring on the cmdk input — the container provides the border */
+[cmdk-input] {
+  outline: none !important;
+  box-shadow: none !important;
+}
+[cmdk-input]:focus,
+[cmdk-input]:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
 .cmd-item {
   display: flex;
   align-items: center;
@@ -28,5 +39,11 @@
 .cmd-item[aria-selected='true'],
 .cmd-item:hover {
   background-color: var(--color-accent-subtle);
+  color: var(--color-accent);
+}
+
+/* Selected item icon inherits accent color */
+.cmd-item[aria-selected='true'] svg,
+.cmd-item:hover svg {
   color: var(--color-accent);
 }

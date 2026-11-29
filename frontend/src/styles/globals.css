@@ -52,14 +52,14 @@
     font: inherit;
   }
 
-  /* Ensure autofill boxes are always explicitly white with black text for maximum visibility in both modes */
+  /* Autofill — match the app theme instead of forcing white/black */
   input:-webkit-autofill,
-  input:-webkit-autofill:hover, 
-  input:-webkit-autofill:focus, 
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
   input:-webkit-autofill:active {
-    -webkit-box-shadow: 0 0 0 30px #ffffff inset !important;
-    -webkit-text-fill-color: #000000 !important;
-    caret-color: #000000 !important;
+    -webkit-box-shadow: 0 0 0 30px var(--color-surface-raised, #ffffff) inset !important;
+    -webkit-text-fill-color: var(--color-text-primary, #1A1A1A) !important;
+    caret-color: var(--color-text-primary, #1A1A1A) !important;
     transition: background-color 5000s ease-in-out 0s;
   }
 
@@ -262,6 +262,19 @@ select option {
 }
 :focus:not(:focus-visible) {
   outline: none;
+}
+
+/* Inputs that sit inside their own styled container
+   (command palette, transparent search fields) suppress the ring.
+   They use outline-none which sets outline:0, we match that here. */
+input[style*="outline: none"],
+input.outline-none,
+[cmdk-input] {
+  box-shadow: none !important;
+  outline: none !important;
+}
+[cmdk-input]:focus-visible {
+  box-shadow: none !important;
 }
 
 /* ── Input / select base reset ────────────────────────────── */
