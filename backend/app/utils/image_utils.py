@@ -1,6 +1,7 @@
 import hashlib
 import io
 import logging
+import warnings
 from PIL import Image, ImageOps
 from fastapi import UploadFile
 from app.config import settings
@@ -8,8 +9,36 @@ from app.utils.exceptions import InvalidImageError
 
 logger = logging.getLogger(__name__)
 
-# Decompression bomb guard (~40 MP)
-Image.MAX_IMAGE_PIXELS = 40_000_000
+# Hard limit: 60 MP (above this, reject immediately)
+MAX_PIXELS_HARD = 60_000_000
+
+# Decompression bomb guard: set to match hard limit
+Image.MAX_IMAGE_PIXELS = MAX_PIXELS_HARD
+
+
+def read_image_header(raw_bytes: bytes) -> tuple[int, int, str]:
+    """
+    Read image dimensions and format WITHOUT loading full pixel data.
+    Returns (width, height, format).
+    Raises InvalidImageError if image is too large or corrupt.
+    """
+    try:
+        with Image.open(io.BytesIO(raw_bytes)) as img:
+            w, h = img.size
+            fmt = img.format or 'UNKNOWN'
+            
+            # Check hard pixel limit
+            if w * h > MAX_PIXELS_HARD:
+                megapixels = (w * h) / 1_000_000
+                raise InvalidImageError(
+                    f"This photo is very large ({megapixels:.1f} megapixels). Please use a photo under 60 MP."
+                )
+            
+            return w, h, fmt
+    except InvalidImageError:
+        raise
+    except Exception as e:
+        raise InvalidImageError(f"Could not read image header: {e}")
 
 
 def _to_rgb_upright(image: Image.Image) -> Image.Image:
@@ -33,6 +62,7 @@ def _to_rgb_upright(image: Image.Image) -> Image.Image:
 
 
 def validate_image_file(upload_file: UploadFile) -> None:
+    """Validate image file type and size without loading full image into memory."""
     allowed_types = {"image/jpeg", "image/png", "image/webp"}
     if upload_file.content_type not in allowed_types:
         logger.warning(f"File validation failed. Unsupported content-type: {upload_file.content_type}")
@@ -55,40 +85,100 @@ def validate_image_file(upload_file: UploadFile) -> None:
             f"Image size exceeds the limit of {settings.MAX_UPLOAD_SIZE_MB}MB."
         )
 
+    # Read bytes once and validate header
     try:
         upload_file.file.seek(0)
         img_bytes = upload_file.file.read()
-        img = Image.open(io.BytesIO(img_bytes))
-        img.verify()
+        read_image_header(img_bytes)  # Will raise InvalidImageError if too large
         upload_file.file.seek(0)
+    except InvalidImageError:
+        raise
     except Exception as e:
-        logger.error(f"Image content verification failed: {e}")
+        logger.error(f"Image header validation failed: {e}")
         raise InvalidImageError("The uploaded file is not a valid image.")
 
 
 def clean_upload_image(raw_bytes: bytes, max_dimension: int = 1536) -> tuple[bytes, int, int, str]:
     """
-    Open raw upload bytes, apply EXIF orientation, convert to RGB,
-    resize to max_dimension on long side, and encode progressive JPEG q90.
+    Open raw upload bytes with memory-efficient JPEG draft mode,
+    apply EXIF orientation, convert to RGB, resize to max_dimension on long side,
+    and encode progressive JPEG q90.
     Returns (jpeg_bytes, width, height, sha256_hex).
     """
+    # Catch decompression bomb warnings and convert to handled errors
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", Image.DecompressionBombWarning)
+        try:
+            img = Image.open(io.BytesIO(raw_bytes))
+            original_format = img.format
+            
+            # For JPEGs, use draft() to decode at lower resolution (1/2, 1/4, or 1/8 scale)
+            # This can reduce memory by up to 64x for large images
+            if original_format == 'JPEG':
+                # Request draft at 2x target size to preserve quality after resize
+                draft_size = max_dimension * 2
+                try:
+                    img.draft("RGB", (draft_size, draft_size))
+                except Exception:
+                    pass  # draft() not supported or failed, proceed with full decode
+            
+            # Load pixel data
+            img.load()
+            
+        except (Image.DecompressionBombWarning, Image.DecompressionBombError) as e:
+            logger.warning(f"Decompression bomb detected: {e}")
+            raise InvalidImageError(
+                "This photo is very large. Please use a smaller photo (under 60 megapixels)."
+            )
+        except Exception as e:
+            raise InvalidImageError(f"Could not decode image: {e}")
+
     try:
-        img = Image.open(io.BytesIO(raw_bytes))
-    except Exception as e:
-        raise InvalidImageError(f"Could not decode image: {e}")
+        # Apply EXIF orientation and convert to RGB
+        img = ImageOps.exif_transpose(img) or img
+        img = _to_rgb_upright_no_exif(img)
+        
+        w, h = img.size
+        if max(w, h) > max_dimension:
+            # Use thumbnail() to resize in-place (more memory efficient)
+            img.thumbnail((max_dimension, max_dimension), Image.LANCZOS)
+            w, h = img.size
 
-    img = _to_rgb_upright(img)
-    w, h = img.size
-    if max(w, h) > max_dimension:
-        scale = max_dimension / max(w, h)
-        w, h = max(1, int(round(w * scale))), max(1, int(round(h * scale)))
-        img = img.resize((w, h), Image.LANCZOS)
+        out = io.BytesIO()
+        img.save(out, format="JPEG", quality=90, progressive=True, optimize=True)
+        cleaned = out.getvalue()
+        sha256_hex = hashlib.sha256(cleaned).hexdigest()
+        
+        # Explicit cleanup
+        img.close()
+        del img
+        
+        return cleaned, w, h, sha256_hex
+    finally:
+        # Ensure image is closed even if error occurs
+        try:
+            img.close()
+        except:
+            pass
 
-    out = io.BytesIO()
-    img.save(out, format="JPEG", quality=90, progressive=True, optimize=True)
-    cleaned = out.getvalue()
-    sha256_hex = hashlib.sha256(cleaned).hexdigest()
-    return cleaned, w, h, sha256_hex
+
+def _to_rgb_upright_no_exif(image: Image.Image) -> Image.Image:
+    """Convert to RGB without re-applying EXIF (already handled by exif_transpose)."""
+    try:
+        if getattr(image, "is_animated", False):
+            image.seek(0)
+    except Exception:
+        pass
+
+    if image.mode in ("RGBA", "LA") or (image.mode == "P" and "transparency" in image.info):
+        bg = Image.new("RGB", image.size, (255, 255, 255))
+        rgba = image.convert("RGBA")
+        bg.paste(rgba, mask=rgba.split()[3])
+        rgba.close()
+        return bg
+    if image.mode != "RGB":
+        return image.convert("RGB")
+    return image
 
 
 def resize_for_upload(image: Image.Image, max_dimension: int = 1536) -> bytes:

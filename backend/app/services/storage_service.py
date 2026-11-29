@@ -189,6 +189,32 @@ class StorageService:
         return key
 
     @staticmethod
+    async def save_upload_bytes(cleaned_bytes: bytes, content_type: str, filename: str, prefix: str = "uploads") -> str:
+        """Save already-cleaned image bytes to storage. Used when cleaning is done upstream."""
+        stem = f"{prefix}/{uuid.uuid4().hex}"
+        key = f"{stem}.jpg"
+
+        try:
+            from app.utils.image_utils import make_derivatives
+
+            thumb_bytes, med_bytes = make_derivatives(cleaned_bytes)
+
+            # Upload all three with retry protection
+            await asyncio.gather(
+                StorageService._upload_bytes_safe(key, cleaned_bytes, "image/jpeg"),
+                StorageService._upload_bytes_safe(f"{stem}_thumb.webp", thumb_bytes, "image/webp"),
+                StorageService._upload_bytes_safe(f"{stem}_med.webp", med_bytes, "image/webp"),
+            )
+            logger.info(f"Uploaded cleaned image + derivatives to Supabase Storage: {key}")
+        except InferenceServiceError:
+            raise
+        except Exception as e:
+            logger.error(f"Error uploading bytes to Supabase: {e}")
+            raise InferenceServiceError(f"Could not save upload: {_clean_error_message(e)}", 503)
+
+        return key
+
+    @staticmethod
     @_retry_with_backoff(max_attempts=3)
     async def download_bytes(image_url: str) -> bytes:
         """Fetch image bytes from an HTTP(S) URL or decode a data: URL."""

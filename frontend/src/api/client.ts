@@ -106,7 +106,7 @@ async function safeFetch<T>(method: string, path: string, options: RequestInit, 
     if (!navigator.onLine) {
       throw new ApiError('You appear to be offline. Please check your internet connection.', 0);
     }
-    throw new ApiError('Network error. The server might be unreachable or down.', 0);
+    throw new ApiError("The server didn't respond. It may be waking up or the photo was too large - try again, or use a smaller photo.", 0);
   } finally {
     clearTimeout(timer);
   }

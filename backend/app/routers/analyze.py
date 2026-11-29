@@ -5,13 +5,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.repositories.generation_repository import GenerationRepository
 from app.services.analysis_service import AnalysisService
 from app.services.storage_service import StorageService
-from app.utils.image_utils import validate_image_file
+from app.utils.image_utils import validate_image_file, clean_upload_image, read_image_header
 from app.schemas.generation import AnalyzeResponse
 from app.middleware.rate_limit import RateLimiter
 from app.auth.dependencies import get_current_user
 from app.database.models import User
+import asyncio
+import logging
+import resource
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/analyze", tags=["Analysis"])
+
+# Semaphore to limit concurrent image processing (512 MB instance can't handle 2 big images at once)
+_image_processing_semaphore = asyncio.Semaphore(1)
 
 @router.post(
     "",
@@ -63,21 +70,52 @@ async def analyze_room(
     """
     Upload a room image and generate detailed interior design analysis recommendations.
     
-    If the external AI provider fails or times out, the exact error will be returned to the frontend.
+    Memory-efficient: reads upload once, downscales immediately, uses cleaned bytes for both storage and analysis.
     """
     validate_image_file(image)
-    original_image_path = await StorageService.save_upload(image)
+    
+    # Read upload bytes exactly once
+    image.file.seek(0)
+    raw_bytes = image.file.read()
+    
+    # Check dimensions before heavy processing
+    orig_w, orig_h, fmt = await run_in_threadpool(read_image_header, raw_bytes)
+    orig_mb = len(raw_bytes) / (1024 * 1024)
+    
+    # Clean image with semaphore to prevent concurrent OOM
+    async with _image_processing_semaphore:
+        cleaned_bytes, clean_w, clean_h, sha256 = await run_in_threadpool(
+            clean_upload_image, raw_bytes, 1536
+        )
+    
+    # Free the original upload immediately
+    del raw_bytes
+    cleaned_kb = len(cleaned_bytes) / 1024
+    
+    # Log memory usage (ru_maxrss is in KB on Linux, bytes on macOS)
+    try:
+        peak_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        peak_mb = peak_rss / 1024 if peak_rss < 1_000_000 else peak_rss / (1024 * 1024)
+        logger.info(
+            f"upload {orig_w}x{orig_h} {orig_mb:.1f}MB -> cleaned {clean_w}x{clean_h} {cleaned_kb:.0f}KB "
+            f"peak_rss={peak_mb:.0f}MB"
+        )
+    except Exception:
+        logger.info(f"upload {orig_w}x{orig_h} {orig_mb:.1f}MB -> cleaned {clean_w}x{clean_h} {cleaned_kb:.0f}KB")
+    
+    # Save cleaned bytes to storage
+    original_image_path = await StorageService.save_upload_bytes(
+        cleaned_bytes,
+        content_type=image.content_type or "image/jpeg",
+        filename=image.filename or "room.jpg"
+    )
     
     repository = GenerationRepository(db)
     service = AnalysisService(repository)
     
-    # Read bytes for analysis
-    image.file.seek(0)
-    image_bytes = image.file.read()
-    
     response = await service.create_analysis(
-        image_bytes=image_bytes,
-        mime_type=image.content_type or "image/jpeg",
+        image_bytes=cleaned_bytes,
+        mime_type="image/jpeg",  # cleaned image is always JPEG
         style_id=style,
         original_image_path=original_image_path,
         user_id=current_user.id

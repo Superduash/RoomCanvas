@@ -3,6 +3,7 @@ import { api, ApiError } from './client';
 import type { AnalyzeResponse, AppConfig, GenerationOut, HealthStatus, StyleOption, Project, ProjectDetails } from './types';
 import { logger } from '../lib/logger';
 import { useUIStore } from '../store/uiStore';
+import { prepareUploadImage } from '../utils/prepareUpload';
 
 // ── Boot-time static data ──────────────────────────────────────────────
 export function useConfig() {
@@ -68,9 +69,12 @@ export function useHealth() {
 // ── Analyze (synchronous mutation) ─────────────────────────────────────
 export function useAnalyzeRoom() {
   return useMutation({
-    mutationFn: ({ image, style }: { image: File; style: string }) => {
+    mutationFn: async ({ image, style }: { image: File; style: string }) => {
+      // Downscale large images client-side before upload
+      const preparedImage = await prepareUploadImage(image);
+      
       const formData = new FormData();
-      formData.append('image', image);
+      formData.append('image', preparedImage);
       formData.append('style', style);
       return api.postForm<AnalyzeResponse>('/analyze', formData, 180000);
     },
