@@ -43,16 +43,21 @@ const colorNameMap: Record<string, string> = {
 };
 
 /**
- * Converts a color (name or hex) to a valid hex code
+ * Converts a color (name, hex, or object) to a valid hex code
  */
-export function toHexColor(color: string): string {
+export function toHexColor(color: string | { name: string; hex: string }): string {
+  // Handle object format {name, hex}
+  if (typeof color === 'object' && color !== null && 'hex' in color) {
+    return color.hex.toUpperCase();
+  }
+  
   // Already a hex code
-  if (color.startsWith('#')) {
+  if (typeof color === 'string' && color.startsWith('#')) {
     return color.toUpperCase();
   }
   
   // Look up color name (case-insensitive)
-  const normalized = color.toLowerCase().trim();
+  const normalized = typeof color === 'string' ? color.toLowerCase().trim() : '';
   return colorNameMap[normalized] || '#808080'; // Default gray fallback
 }
 
@@ -71,15 +76,25 @@ export function needsColorBorder(hex: string): boolean {
 /**
  * Formats color name for display
  */
-export function formatColorName(color: string): string {
+export function formatColorName(color: string | { name: string; hex: string }): string {
+  // Handle object format {name, hex}
+  if (typeof color === 'object' && color !== null && 'name' in color) {
+    return color.name
+      .split(' ')
+      .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+      .join(' ');
+  }
+  
   // If it's a hex code, return it as-is
-  if (color.startsWith('#')) {
+  if (typeof color === 'string' && color.startsWith('#')) {
     return color.toUpperCase();
   }
   
   // Otherwise, title case the color name
-  return color
-    .split(' ')
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
-    .join(' ');
+  return typeof color === 'string'
+    ? color
+        .split(' ')
+        .map(word => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+        .join(' ')
+    : '';
 }

@@ -225,7 +225,7 @@ STYLES = {
 STYLE_TEMPLATES = {
     k: {
         "furniture": v["rooms"]["_default"],
-        "palette": [p["name"] for p in v["palette"]],
+        "palette": [{"name": p["name"], "hex": p["hex"]} for p in v["palette"]],
         "budget_tag": "Budget" if v["cost_feel"] == "Lower" else ("Premium" if v["cost_feel"] == "Higher" else "Mid"),
         "reason_template": f"{v['tagline']} Designed for your {{room_type}}.",
     }
@@ -236,7 +236,7 @@ ADDITIONAL_STYLES = [
     {
         "id": k,
         "furniture": v["rooms"]["_default"],
-        "palette": [p["hex"] for p in v["palette"]],
+        "palette": [{"name": p["name"], "hex": p["hex"]} for p in v["palette"]],
         "budget_tag": "Budget" if v["cost_feel"] == "Lower" else ("Premium" if v["cost_feel"] == "Higher" else "Mid"),
         "reason_template": f"{v['tagline']} Designed for your {{room_type}}.",
     }
