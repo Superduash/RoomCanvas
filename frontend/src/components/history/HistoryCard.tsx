@@ -1,4 +1,4 @@
-import { memo, useState, useEffect, useCallback } from 'react';
+import { memo, useState, useEffect, useCallback, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Trash2, ImagePlus, MoreVertical, Edit2, Download, Eye, Copy, SplitSquareHorizontal } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -39,6 +39,7 @@ export const HistoryCard = memo(function HistoryCard({
   const [isHovering, setIsHovering] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [touchCompare, setTouchCompare] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
   const [imgLoaded, setImgLoaded] = useState(false);
 
   const deleteProject = useDeleteProject();
@@ -239,8 +240,8 @@ export const HistoryCard = memo(function HistoryCard({
     <>
       <div
         className={cn(
-          'flex rounded-2xl border border-border bg-surface shadow-sm group hover:border-accent/40 transition-all duration-base relative overflow-hidden',
-          viewMode === 'grid' ? 'flex-col h-full' : 'flex-row h-32 items-center pr-3',
+          'flex rounded-2xl border border-border bg-surface shadow-sm group hover:border-accent/40 transition-all duration-base relative',
+          viewMode === 'grid' ? 'flex-col h-full overflow-hidden' : 'flex-row h-32 items-center pr-3',
           menuOpen ? 'z-50' : 'z-10'
         )}
         onMouseEnter={() => setIsHovering(true)}
@@ -295,7 +296,7 @@ export const HistoryCard = memo(function HistoryCard({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.2 }}
-                className="absolute inset-0 z-20 bg-surface/95 backdrop-blur-md"
+                className="absolute inset-0 z-20 bg-surface/95"
               >
                 <CompareSlider
                   key={`compare-${p.id}`}
@@ -404,6 +405,7 @@ export const HistoryCard = memo(function HistoryCard({
           {/* Action Menu (3-dot button) */}
           <div className="relative shrink-0">
             <button
+              ref={menuButtonRef}
               className="flex items-center justify-center h-8 w-8 rounded-full text-text-secondary hover:text-text-primary hover:bg-surface-alt transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               onClick={(e) => {
                 e.preventDefault();
@@ -421,7 +423,7 @@ export const HistoryCard = memo(function HistoryCard({
               {menuOpen && (
                 <>
                   <div
-                    className="fixed inset-0 z-10"
+                    className="fixed inset-0 z-[80]"
                     onClick={() => setMenuOpen(false)}
                     aria-hidden="true"
                   />
@@ -430,8 +432,9 @@ export const HistoryCard = memo(function HistoryCard({
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.95, y: 4 }}
                     transition={{ duration: 0.14 }}
-                    className="absolute right-0 bottom-full mb-1 w-48 bg-surface rounded-xl shadow-xl border border-border z-50 py-1.5 flex flex-col"
+                    className="absolute right-0 bottom-full mb-1 w-48 bg-surface rounded-xl shadow-xl border border-border z-[90] py-1.5 flex flex-col"
                     role="menu"
+                    style={{ isolation: 'isolate' }}
                   >
                     {renderMenuItems(() => setMenuOpen(false))}
                   </motion.div>

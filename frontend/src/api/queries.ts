@@ -135,9 +135,9 @@ export function useProjectTimeline(projectId: number | null) {
     retry: (failureCount, error) => {
       // Allow retries for transient errors, but not for 404s
       if ((error as any)?.response?.status === 404) return false;
-      return failureCount < 2;
+      return failureCount < 3;
     },
-    retryDelay: 800, // Short delay to give just-committed writes time to settle
+    retryDelay: (attempt) => Math.min(600 * (attempt + 1), 2000), // 600ms, 1.2s, 1.8s
   });
 }
 

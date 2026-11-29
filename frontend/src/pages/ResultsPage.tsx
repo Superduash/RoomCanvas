@@ -133,7 +133,9 @@ export function ResultsPage() {
     return <ResultsSkeleton />;
   }
 
-  if (isError || !projectDetails || !activeGeneration) {
+  // Only show the error screen when we're certain it's a real error (confirmed by React Query
+  // after all retries), not a transient race right after navigation.
+  if ((isError && !projectDetails) || (!isLoading && !isError && !projectDetails)) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] px-6 text-center page-enter">
         <div className="h-16 w-16 rounded-2xl bg-surface-alt border border-border flex items-center justify-center mb-6 shadow-sm">
@@ -144,6 +146,11 @@ export function ResultsPage() {
         <Link to="/history"><Button variant="primary" size="lg">Back to History</Button></Link>
       </div>
     );
+  }
+
+  // Data not ready yet — show skeleton while query refetches
+  if (!projectDetails || !activeGeneration) {
+    return <ResultsSkeleton />;
   }
 
   const project = projectDetails.project;

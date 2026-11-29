@@ -59,14 +59,16 @@ export function AnalysisPage() {
       await queryClient.invalidateQueries({ queryKey: ['project_timeline', gen.project_id] });
     }
     
-    // Explicitly prefetch the final project/generation data before navigating
-    await queryClient.prefetchQuery({
-      queryKey: ['generation', gen.id],
-      queryFn: () => api.get(`/history/${gen.id}`)
-    });
+    // Prefetch the project timeline (the exact key ResultsPage uses) before navigating
+    if (gen.project_id) {
+      await queryClient.prefetchQuery({
+        queryKey: ['project_timeline', gen.project_id],
+        queryFn: () => api.get(`/projects/${gen.project_id}`),
+      });
+    }
     
     // Small buffer to avoid a race with eventual-consistency on the just-completed write
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, 300));
     
     setWorkflowState('COMPLETE');
     // Important: Route to the project ID, not the generation ID!
