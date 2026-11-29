@@ -82,6 +82,30 @@ class KeyService:
                 logger.error(f"Could not decrypt key for user {self.user_id} provider {provider}: {e}")
                 return None, None, None
         return None, None, None
+    
+    async def get_cloudflare_credentials(self) -> tuple[str | None, str | None]:
+        """Returns (account_id, api_token) for Cloudflare provider."""
+        import json
+        if not self.user_id:
+            return None, None
+        
+        query = select(UserApiKeys).where(
+            UserApiKeys.user_id == self.user_id,
+            UserApiKeys.provider == "cloudflare"
+        )
+        result = await self.db.execute(query)
+        record = result.scalar_one_or_none()
+        
+        if record:
+            try:
+                decrypted = self._decrypt(record.encrypted_key)
+                # Cloudflare stores credentials as JSON: {"account_id": "...", "api_token": "..."}
+                creds = json.loads(decrypted)
+                return creds.get("account_id"), creds.get("api_token")
+            except Exception as e:
+                logger.error(f"Could not decrypt Cloudflare credentials for user {self.user_id}: {e}")
+                return None, None
+        return None, None
         
     async def get_all_configured_providers(self) -> list[dict]:
         """Returns list of configured providers and their preferred models (no raw keys)."""
@@ -110,13 +134,29 @@ class KeyService:
 
         return [await _apply_fallback(r) for r in records]
 
-    async def save_key(self, provider: str, api_key: str | None = None, preferred_text_model: str | None = None, preferred_image_model: str | None = None) -> None:
+    async def save_key(self, provider: str, api_key: str | None = None, preferred_text_model: str | None = None, preferred_image_model: str | None = None, account_id: str | None = None) -> None:
         if not self.user_id:
             raise ValueError("User ID required to save key")
 
         # Normalise: treat empty/whitespace-only strings the same as None
         if api_key is not None and not api_key.strip():
             api_key = None
+        
+        # For Cloudflare, store both account_id and api_key as JSON
+        if provider == "cloudflare":
+            import json
+            if not account_id or not api_key:
+                # Allow partial updates if already configured
+                query = select(UserApiKeys).where(
+                    UserApiKeys.user_id == self.user_id,
+                    UserApiKeys.provider == provider
+                )
+                result = await self.db.execute(query)
+                existing = result.scalar_one_or_none()
+                if not existing:
+                    raise ValueError("Cloudflare requires both Account ID and API Token for first-time setup")
+            if api_key and account_id:
+                api_key = json.dumps({"account_id": account_id, "api_token": api_key})
 
         query = select(UserApiKeys).where(
             UserApiKeys.user_id == self.user_id,

@@ -52,6 +52,14 @@ async def get_image_provider(db: AsyncSession, user_id: int | None = None) -> tu
         user = await _get_user(db, user_id)
         active_prov = (user.active_image_provider if user else None) or "gemini"
         key_service = KeyService(db, user_id)
+        
+        # Check Cloudflare BYOK first
+        if active_prov == "cloudflare":
+            account_id, api_token = await key_service.get_cloudflare_credentials()
+            if account_id and api_token:
+                from app.ai.providers.cloudflare_provider import CloudflareProvider
+                return CloudflareProvider(account_id=account_id, api_token=api_token), False
+        
         api_key, _, preferred_image_model = await key_service.get_user_key(active_prov)
 
         if api_key:

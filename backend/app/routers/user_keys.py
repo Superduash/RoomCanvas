@@ -18,6 +18,7 @@ class KeySetRequest(BaseModel):
     api_key: str | None = None
     preferred_text_model: str | None = None
     preferred_image_model: str | None = None
+    account_id: str | None = None  # Only for Cloudflare
 
 class ProviderStatus(BaseModel):
     provider: str
@@ -29,7 +30,7 @@ class ActiveProviderResponse(BaseModel):
     provider_name: str | None = None
     is_platform: bool = False
 
-async def validate_api_key(provider: str, api_key: str, model_to_validate: str | None = None) -> None:
+async def validate_api_key(provider: str, api_key: str, model_to_validate: str | None = None, account_id: str | None = None) -> None:
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             if provider == "groq":
@@ -63,6 +64,19 @@ async def validate_api_key(provider: str, api_key: str, model_to_validate: str |
                 if resp.status_code != 200:
                     logger.warning(f"Replicate API validation failed: {resp.text}")
                     raise ValueError("That API key was rejected by Replicate. Double-check it and try again.")
+            elif provider == "cloudflare":
+                if not account_id:
+                    raise ValueError("Cloudflare requires both Account ID and API Token.")
+                # Test by listing models
+                resp = await client.get(
+                    f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/models/search",
+                    headers={"Authorization": f"Bearer {api_key}"}
+                )
+                if resp.status_code == 403:
+                    raise ValueError("That API token was rejected by Cloudflare. Check your Account ID and API Token.")
+                elif resp.status_code != 200:
+                    logger.warning(f"Cloudflare API validation failed: {resp.text}")
+                    raise ValueError("Could not validate Cloudflare credentials. Double-check your Account ID and API Token.")
             else:
                 raise ValueError(f"Unknown provider: {provider}")
     except httpx.RequestError as e:
@@ -104,21 +118,27 @@ async def set_key(
         try:
             # Pass the user's selected model to validate against it
             model_to_validate = req.preferred_text_model or req.preferred_image_model
-            await validate_api_key(req.provider, req.api_key, model_to_validate)
+            await validate_api_key(req.provider, req.api_key, model_to_validate, req.account_id)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
     else:
         # Model-only update: existing key must already be on file
-        existing_key, _, _ = await key_service.get_user_key(req.provider)
-        if not existing_key:
-            raise HTTPException(status_code=400, detail="No API key saved yet for this provider. Please enter your key first.")
+        if req.provider == "cloudflare":
+            account_id, api_token = await key_service.get_cloudflare_credentials()
+            if not account_id or not api_token:
+                raise HTTPException(status_code=400, detail="No Cloudflare credentials saved yet. Please enter both Account ID and API Token first.")
+        else:
+            existing_key, _, _ = await key_service.get_user_key(req.provider)
+            if not existing_key:
+                raise HTTPException(status_code=400, detail="No API key saved yet for this provider. Please enter your key first.")
 
     try:
         await key_service.save_key(
             req.provider,
             req.api_key or None,  # normalise empty string to None
             req.preferred_text_model,
-            req.preferred_image_model
+            req.preferred_image_model,
+            req.account_id,
         )
     except HTTPException:
         raise  # pass through intentional 4xx from save_key

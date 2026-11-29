@@ -52,6 +52,21 @@ SUPPORTED_MODELS = {
             },
         ],
     },
+    "cloudflare": {
+        "text": [],
+        "image": [
+            {
+                "id": "@cf/black-forest-labs/flux-2-klein-4b",
+                "label": "FLUX.2 Klein 4B",
+                "badge": "Free",
+                "tier": "free",
+                "price_note": "10,000 Neurons/day free (resets 00:00 UTC)",
+                "image_size": [],
+                "max_input_images": 1,
+                "edit": True,
+            },
+        ],
+    },
 }
 
 

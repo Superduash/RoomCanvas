@@ -36,10 +36,11 @@ export function ApiKeysSection() {
     speed?: string;
   };
 
-  const [providerForms, setProviderForms] = useState<Record<string, { apiKey: string; textModel: string; imageModel: string }>>({
-    gemini:    { apiKey: '', textModel: '', imageModel: '' },
-    replicate: { apiKey: '', textModel: '', imageModel: '' },
-    groq:      { apiKey: '', textModel: '', imageModel: '' },
+  const [providerForms, setProviderForms] = useState<Record<string, { apiKey: string; textModel: string; imageModel: string; accountId?: string }>>({
+    gemini:     { apiKey: '', textModel: '', imageModel: '' },
+    replicate:  { apiKey: '', textModel: '', imageModel: '' },
+    groq:       { apiKey: '', textModel: '', imageModel: '' },
+    cloudflare: { apiKey: '', textModel: '', imageModel: '', accountId: '' },
   });
 
   const [supportedModels, setSupportedModels] = useState<Record<string, { text: ModelDef[]; image: ModelDef[] }>>({});
@@ -47,18 +48,20 @@ export function ApiKeysSection() {
 
   useEffect(() => {
     const EMPTY_MODELS = {
-      gemini:    { text: [], image: [] },
-      replicate: { text: [], image: [] },
-      groq:      { text: [], image: [] },
+      gemini:     { text: [], image: [] },
+      replicate:  { text: [], image: [] },
+      groq:       { text: [], image: [] },
+      cloudflare: { text: [], image: [] },
     };
     const fetchModels = async () => {
       try {
         const res = await api.get('/config/models') as any;
         const raw = (res && typeof res === 'object' && !Array.isArray(res)) ? res : {};
         const safeData = {
-          gemini:    raw.gemini    || { text: [], image: [] },
-          replicate: raw.replicate || { text: [], image: [] },
-          groq:      raw.groq      || { text: [], image: [] },
+          gemini:     raw.gemini     || { text: [], image: [] },
+          replicate:  raw.replicate  || { text: [], image: [] },
+          groq:       raw.groq       || { text: [], image: [] },
+          cloudflare: raw.cloudflare || { text: [], image: [] },
         };
         setSupportedModels(safeData);
         setProviderForms(prev => {
@@ -71,6 +74,8 @@ export function ApiKeysSection() {
             next.replicate = { ...next.replicate, imageModel: safeData.replicate.image[0].id };
           if (safeData.groq.text.length > 0 && next.groq && !next.groq.textModel)
             next.groq = { ...next.groq, textModel: safeData.groq.text[0].id };
+          if (safeData.cloudflare.image.length > 0 && next.cloudflare && !next.cloudflare.imageModel)
+            next.cloudflare = { ...next.cloudflare, imageModel: safeData.cloudflare.image[0].id };
           return next;
         });
       } catch (err) {
@@ -105,12 +110,18 @@ export function ApiKeysSection() {
     }
   };
 
-  const providers: Record<string, { name: string; textModels?: ModelDef[]; imageModels?: ModelDef[]; desc: string }> = {
+  const providers: Record<string, { name: string; textModels?: ModelDef[]; imageModels?: ModelDef[]; desc: string; requiresAccountId?: boolean }> = {
     gemini: {
       name: 'Gemini',
       textModels:  supportedModels.gemini?.text  || [],
       imageModels: supportedModels.gemini?.image || [],
       desc: 'Reads your room (free) + makes new pictures (paid tier).',
+    },
+    cloudflare: {
+      name: 'Cloudflare Workers AI',
+      imageModels: supportedModels.cloudflare?.image || [],
+      desc: '10,000 free Neurons/day (resets 00:00 UTC). Requires Account ID + API Token.',
+      requiresAccountId: true,
     },
     replicate: {
       name: 'Replicate',
@@ -165,23 +176,37 @@ export function ApiKeysSection() {
   const handleSaveKey = async (prov: string) => {
     const form = providerForms[prov];
     const configured = isConfigured(prov);
-    if (!form.apiKey && !configured) {
+    
+    // Cloudflare requires both Account ID and API Token
+    if (prov === 'cloudflare' && !configured) {
+      if (!form.accountId || !form.apiKey) {
+        toast.error('Cloudflare requires both Account ID and API Token');
+        return;
+      }
+    } else if (!form.apiKey && !configured) {
       toast.error('API key is required for first-time setup');
       return;
     }
+    
     try {
-      await saveKey.mutateAsync({
+      const payload: any = {
         provider: prov,
         api_key: form.apiKey || undefined,
         preferred_text_model:  form.textModel  || undefined,
         preferred_image_model: form.imageModel || undefined,
-      } as any);
-      toast.success(form.apiKey ? `${prov} API key saved.` : `${prov} settings updated.`);
+      };
+      
+      if (prov === 'cloudflare' && form.accountId) {
+        payload.account_id = form.accountId;
+      }
+      
+      await saveKey.mutateAsync(payload);
+      toast.success(form.apiKey ? `${prov} credentials saved.` : `${prov} settings updated.`);
       if (form.apiKey) {
-        setProviderForms(prev => ({ ...prev, [prov]: { ...prev[prov], apiKey: '' } }));
+        setProviderForms(prev => ({ ...prev, [prov]: { ...prev[prov], apiKey: '', accountId: '' } }));
       }
     } catch (err: any) {
-      toast.error(getFriendlyApiError(err, 'Failed to save. Make sure your API key is valid.'));
+      toast.error(getFriendlyApiError(err, 'Failed to save. Make sure your credentials are valid.'));
     }
   };
 
@@ -273,6 +298,7 @@ export function ApiKeysSection() {
                 disabled={savingSettings}
               >
                 <SelectItem value="">Select a provider…</SelectItem>
+                <SelectItem value="cloudflare">Cloudflare (Free)</SelectItem>
                 <SelectItem value="replicate">Replicate</SelectItem>
                 <SelectItem value="gemini">Gemini</SelectItem>
               </Select>
@@ -372,16 +398,34 @@ export function ApiKeysSection() {
 
               {/* Fields */}
               <div className="flex flex-col md:flex-row flex-wrap gap-3 items-end">
+                {/* Account ID (Cloudflare only) */}
+                {config.requiresAccountId && (
+                  <div className="flex flex-col gap-1.5 flex-1 min-w-[180px]">
+                    <label htmlFor={`account-id-${prov}`} className="text-[11px] font-medium text-text-secondary uppercase tracking-wide">
+                      Account ID
+                    </label>
+                    <input
+                      id={`account-id-${prov}`}
+                      name={`account-id-${prov}`}
+                      type="text"
+                      placeholder="Cloudflare Account ID…"
+                      className="w-full h-11 px-3 py-2 bg-background border border-border rounded-lg text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent transition-all"
+                      value={providerForms[prov].accountId || ''}
+                      onChange={e => setProviderForms(prev => ({ ...prev, [prov]: { ...prev[prov], accountId: e.target.value } }))}
+                    />
+                  </div>
+                )}
+                
                 {/* API Key */}
                 <div className="flex flex-col gap-1.5 flex-1 min-w-[180px]">
                   <label htmlFor={`api-key-${prov}`} className="text-[11px] font-medium text-text-secondary uppercase tracking-wide">
-                    {configured ? 'Overwrite API Key' : 'API Key'}
+                    {configured ? 'Overwrite API Key' : config.requiresAccountId ? 'API Token' : 'API Key'}
                   </label>
                   <input
                     id={`api-key-${prov}`}
                     name={`api-key-${prov}`}
                     type="password"
-                    placeholder={`${config.name} API Key…`}
+                    placeholder={`${config.name} ${config.requiresAccountId ? 'API Token' : 'API Key'}…`}
                     className="w-full h-11 px-3 py-2 bg-background border border-border rounded-lg text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent transition-all"
                     value={providerForms[prov].apiKey}
                     onChange={e => setProviderForms(prev => ({ ...prev, [prov]: { ...prev[prov], apiKey: e.target.value } }))}
