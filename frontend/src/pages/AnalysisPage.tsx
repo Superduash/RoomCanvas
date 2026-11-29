@@ -10,7 +10,6 @@ import type { AnalyzeResponse } from '../api/types';
 import { useUIStore } from '../store/uiStore';
 import { logger } from '../lib/logger';
 import { useQueryClient } from '@tanstack/react-query';
-import { api } from '../api/client';
 import { getGenerationErrorInfo } from '../utils/errors';
 import { CopyDetailsButton } from '../components/common/CopyDetailsButton';
 

@@ -146,11 +146,11 @@ export function getGenerationErrorInfo(
         fix: { label: 'Use your own key', to: '/settings#api-keys' },
       };
     case 'STORAGE_UNAVAILABLE':
-      return { code, message: 'We made your design but couldn't save it. Please try again.' };
+      return { code, message: 'We made your design but could not save it. Please try again.' };
     case 'STORAGE_NOT_CONFIGURED':
-      return { code, message: "Image storage isn't set up on the server." };
+      return { code, message: 'Image storage is not set up on the server.' };
     case 'DB_ERROR':
-      return { code, message: "We couldn't save your progress. Please try again." };
+      return { code, message: 'We could not save your progress. Please try again.' };
     case 'INTERNAL':
       return { code, message: 'Something went wrong on our side. Try again.' };
     default:
