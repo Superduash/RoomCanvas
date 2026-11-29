@@ -153,12 +153,13 @@ export function AnalysisPage() {
 
   // Handle background generation failure
   useEffect(() => {
-    if (isFailed && generation?.error) {
+    if (isFailed) {
       setWorkflowState('ERROR');
       setIsGenerating(false);
-      setGenerateError(generation.error);
+      // Set error even if generation.error is undefined - let the error UI handle it
+      setGenerateError(generation?.error || generation?.error_message || 'Generation failed');
     }
-  }, [isFailed, generation, setIsGenerating]);
+  }, [isFailed, generation?.error, generation?.error_message, setIsGenerating]);
 
   const handleRetry = () => {
     setGenerateError(null);

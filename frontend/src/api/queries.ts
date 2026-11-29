@@ -135,8 +135,16 @@ export function useProjectTimeline(projectId: number | null) {
     refetchIntervalInBackground: true,
     refetchInterval: (query) => {
       const tl = query.state.data?.timeline;
-      const inFlight = tl?.some(g => g.status === 'pending' || g.status === 'analyzed');
-      if (!inFlight) return false;
+      // Keep polling while ANY generation is pending or analyzed
+      // Stop when all are completed, failed, or cancelled
+      const hasInProgress = tl?.some(g => 
+        g.status === 'pending' || g.status === 'analyzed'
+      );
+      
+      // If no in-progress jobs, stop polling
+      if (!hasInProgress) return false;
+      
+      // Adaptive interval based on poll count
       const n = query.state.dataUpdateCount;
       return n < 15 ? 1500 : n < 40 ? 3000 : 6000;
     },
