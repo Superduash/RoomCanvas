@@ -19,6 +19,7 @@ PROMPT_VERSION_REFINE = "refine-v2"
 PROVIDER_WORD_BUDGETS = {
     "gemini": 320,
     "replicate": 120,
+    "cloudflare": 200,
 }
 
 CHANGE_LEVEL_TEXT = {

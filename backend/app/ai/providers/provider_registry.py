@@ -64,7 +64,16 @@ async def get_image_provider(db: AsyncSession, user_id: int | None = None) -> tu
                 model=preferred_image_model or settings.GEMINI_IMAGE_MODEL or settings.GEMINI_IMAGE_MODEL_DEFAULT,
             ), False
 
-    # Platform key fallback with daily caps
+    # Cloudflare Workers AI platform fallback (free tier, resets daily)
+    if settings.PLATFORM_ENABLED and settings.CF_ACCOUNT_ID and settings.CF_API_TOKEN:
+        uid = user_id or 0
+        allowed, reason = can_use_platform_key(uid)
+        if not allowed:
+            raise ProviderAppError("APP_LIMIT", reason or "Daily limit reached.", False, reason or "Platform cap", 429)
+        from app.ai.providers.cloudflare_provider import CloudflareProvider
+        return CloudflareProvider(), True
+
+    # Platform key fallback with daily caps (Gemini)
     if settings.PLATFORM_ENABLED and settings.PLATFORM_GEMINI_API_KEY:
         uid = user_id or 0
         allowed, reason = can_use_platform_key(uid)
@@ -91,7 +100,7 @@ async def get_active_image_provider_info(db: AsyncSession, user_id: int | None =
     if api_key:
         return {"is_available": True, "provider_name": f"Your {active_prov.capitalize()} Key", "is_platform": False}
 
-    if settings.PLATFORM_ENABLED and settings.PLATFORM_GEMINI_API_KEY:
+    if settings.PLATFORM_ENABLED and (settings.CF_ACCOUNT_ID or settings.PLATFORM_GEMINI_API_KEY):
         allowed, _ = can_use_platform_key(user_id)
         return {"is_available": allowed, "provider_name": "RoomCanvas Free Tier", "is_platform": True}
 
@@ -110,7 +119,7 @@ async def get_active_text_provider_info(db: AsyncSession, user_id: int | None = 
     if api_key:
         return {"is_available": True, "provider_name": f"Your {active_prov.capitalize()} Key", "is_platform": False}
 
-    if settings.PLATFORM_ENABLED and settings.PLATFORM_GEMINI_API_KEY:
+    if settings.PLATFORM_ENABLED and (settings.CF_ACCOUNT_ID or settings.PLATFORM_GEMINI_API_KEY):
         return {"is_available": True, "provider_name": "RoomCanvas Free Tier", "is_platform": True}
 
     return {"is_available": False, "provider_name": None, "is_platform": False}

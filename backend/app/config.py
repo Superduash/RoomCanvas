@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str | None = None
     REPLICATE_API_TOKEN: str | None = None
     GROQ_API_KEY: str | None = None
+    
+    # Cloudflare Workers AI (free tier alternative)
+    CF_ACCOUNT_ID: str | None = None
+    CF_API_TOKEN: str | None = None
+    CF_TIMEOUT_SECONDS: int = 90
 
     # Model Defaults
     ENABLE_GROQ: bool = False
