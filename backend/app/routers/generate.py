@@ -60,7 +60,7 @@ async def generate_design(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    repository = GenerationRepository(db)
+    repository = GenerationRepository(db, user_id=current_user.id)
     service = GenerationService(repository)
     
     # 1. Prepare row to pending state
@@ -95,7 +95,7 @@ async def cancel_generation(
     current_user: User = Depends(get_current_user),
 ):
     from fastapi import HTTPException
-    repository = GenerationRepository(db)
+    repository = GenerationRepository(db, user_id=current_user.id)
     gen = await repository.get_by_id(generation_id)
     if not gen:
         raise HTTPException(status_code=404, detail="Generation not found")
