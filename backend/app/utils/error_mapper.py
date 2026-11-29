@@ -33,6 +33,7 @@ USER_ERROR_MESSAGES = {
     "BAD_IMAGE": "We couldn't read this photo. Try a JPG or PNG.",
     "APP_LIMIT": "You've reached the daily limit in RoomCanvas. Use your own key or try again tomorrow.",
     "NEEDS_KEY": "No AI key is configured. Add a Gemini key in Settings or try a sample room.",
+    "STORAGE_UNAVAILABLE": "We made your design but couldn't save it. Please try again.",
     "UNKNOWN": "Something went wrong on our side. Try again.",
 }
 

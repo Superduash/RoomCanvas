@@ -14,6 +14,7 @@ from app.ai.prompts.builder import build_design_prompt
 from app.ai.prompts.options import DesignOptions, from_legacy_customization
 from app.ai.providers.provider_registry import get_image_provider, get_text_provider
 from app.cache import invalidate_history_cache
+from app.cache import bump_history_version
 from app.cache.redis_cache import cached_json_async
 from app.config import settings
 from app.database.models import Generation
@@ -272,20 +273,38 @@ class GenerationService:
                     logger.info(f"Generation id={generation.id} was cancelled mid-flight; discarding output.")
                     return
 
-                if is_platform and generation.user_id:
-                    record_platform_success(generation.user_id)
-
                 t2 = time.perf_counter()
 
-                # 6. Normalize & save result + WebP derivatives (IM-02 / IM-03)
-                await _set_stage(session, generation, "saving")
+                # 6. Download result bytes (keep in memory to protect paid result)
                 raw_result_bytes = await StorageService.download_bytes(output_url)
-                saved_files = await StorageService.save_result_with_derivatives(
-                    raw_result_bytes, prefix="generated", target_width=orig_w, target_height=orig_h
-                )
-                await repo.add_variations(generation.id, [{**saved_files, "seed": seed_used}])
+                
+                # 7. Save result + WebP derivatives with retry protection
+                await _set_stage(session, generation, "saving")
+                try:
+                    saved_files = await StorageService.save_result_with_derivatives(
+                        raw_result_bytes, prefix="generated", target_width=orig_w, target_height=orig_h
+                    )
+                    await repo.add_variations(generation.id, [{**saved_files, "seed": seed_used}])
+                    
+                    # Only count platform cap AFTER successful save
+                    if is_platform and generation.user_id:
+                        record_platform_success(generation.user_id)
+                    
+                except InferenceServiceError as storage_err:
+                    # Storage unavailable after retries - we have the image but can't save it
+                    logger.error(
+                        f"Generation id={generation.id} completed but storage save failed after retries: {storage_err}",
+                        exc_info=True
+                    )
+                    generation.status = "failed"
+                    generation.error_code = "STORAGE_UNAVAILABLE"
+                    generation.error_message = "We made your design but couldn't save it. Please try again."
+                    generation.error = generation.error_message
+                    await session.commit()
+                    # Don't count platform cap - user didn't get a usable result
+                    return
 
-                # 7. Finalize
+                # 8. Finalize
                 elapsed = round(time.perf_counter() - t0, 2)
                 generation.processing_time_sec = elapsed
                 generation.provider = current_img_prov
@@ -302,11 +321,22 @@ class GenerationService:
             except Exception as e:
                 mapped = map_provider_error(e, "gemini", "", "image") if not isinstance(e, ProviderAppError) else e
                 logger.error(f"Generation id={generation_id} failed [{mapped.code}]: {mapped.detail}", exc_info=not isinstance(e, ProviderAppError))
-                generation.status = "failed"
-                generation.error_code = mapped.code
-                generation.error_message = mapped.user_message
-                generation.error_detail = mapped.detail
-                generation.error = mapped.user_message
-                await session.commit()
+                try:
+                    generation.status = "failed"
+                    generation.error_code = mapped.code
+                    generation.error_message = mapped.user_message
+                    generation.error_detail = mapped.detail
+                    generation.error = mapped.user_message
+                    await session.commit()
+                except Exception as commit_err:
+                    logger.error(f"Failed to commit error state for generation {generation_id}: {commit_err}")
+                    try:
+                        await session.rollback()
+                    except Exception:
+                        pass
             finally:
-                invalidate_history_cache(generation.user_id)
+                # Safe cache invalidation - never raise
+                try:
+                    await bump_history_version(generation.user_id)
+                except Exception as cache_err:
+                    logger.warning(f"Cache invalidation failed for user {generation.user_id}: {cache_err}")
