@@ -15,24 +15,6 @@ console.warn = (...args) => {
   }
   originalWarn(...args);
 };
-
-const originalError = console.error;
-console.error = (...args) => {
-  if (typeof args[0] === 'string' && (
-    args[0].includes('THREE.WebGLRenderer: Context Lost.') ||
-    args[0].includes('The runtime for this configuration could not be installed') ||
-    args[0].includes('The specified session configuration is not supported')
-  )) {
-    return;
-  }
-  if (args[0] instanceof Error && (
-    args[0].message.includes('The runtime for this configuration could not be installed') ||
-    args[0].message.includes('The specified session configuration is not supported')
-  )) {
-    return;
-  }
-  originalError(...args);
-};
 // ───────────────────────────────────────────────────────────────────────
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
@@ -43,10 +25,24 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 
 import { registerSW } from 'virtual:pwa-register';
 
+let updateReady = false;
 const updateSW = registerSW({
   onNeedRefresh() {
-    // Because we set autoUpdate in vite.config, this may not fire, 
-    // but if it does, auto-refresh to get the new assets.
-    updateSW(true);
+    // Do NOT reload here. A reload would kill a running AR session or an in-progress design.
+    updateReady = true;
   },
+});
+
+// Install the waiting update (without reloading) when the tab is hidden and the person is not
+// in the middle of AR or a generation. The new version is used on the next open.
+document.addEventListener('visibilitychange', () => {
+  if (
+    document.visibilityState === 'hidden' &&
+    updateReady &&
+    !location.pathname.startsWith('/measure-live') &&
+    !location.pathname.startsWith('/analysis')
+  ) {
+    updateReady = false;
+    updateSW(false);
+  }
 });

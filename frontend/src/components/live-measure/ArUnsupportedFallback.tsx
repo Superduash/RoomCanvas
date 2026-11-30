@@ -3,7 +3,12 @@ import { Link } from 'react-router-dom';
 import { Button } from '../primitives/Button';
 import { motion } from 'framer-motion';
 
-export function ArUnsupportedFallback() {
+interface ArUnsupportedFallbackProps {
+  /** The specific reason from checkArSupport(), shown under the main text. */
+  reason?: string;
+}
+
+export function ArUnsupportedFallback({ reason }: ArUnsupportedFallbackProps) {
   return (
     <div className="flex min-h-[calc(100vh-100px)] flex-col items-center justify-center gap-4 px-6 text-center bg-bg w-full">
       <motion.div
@@ -16,24 +21,24 @@ export function ArUnsupportedFallback() {
           <Smartphone size={36} strokeWidth={1.5} className="text-text-secondary" aria-hidden="true" />
         </div>
 
-        <h1 className="text-2xl font-bold text-text-primary mb-3">AR Not Supported</h1>
+        <h1 className="text-2xl font-bold text-text-primary mb-3">Live AR is not available here</h1>
 
-        <p className="text-[15px] text-text-secondary mb-8 leading-relaxed max-w-sm">
-          Live AR Measurement requires an Android device using a WebXR-compatible browser (like Google Chrome).
-          <br />
-          <br />
-          Unfortunately, iOS Safari and desktop browsers do not currently support this immersive feature.
+        <p className="text-[15px] text-text-secondary mb-3 leading-relaxed max-w-sm">
+          Live AR measure works in Chrome on Android phones that support ARCore.
         </p>
+        {reason && (
+          <p className="text-sm text-text-tertiary mb-8 leading-relaxed max-w-sm">{reason}</p>
+        )}
 
         <div className="flex flex-col gap-3 w-full">
           <Link to="/history" className="w-full">
-            <Button variant="primary" className="w-full shadow-md hover:shadow-lg transition-shadow" icon={<Camera size={18} />}>
-              Use Photo Measure in Library
+            <Button variant="primary" className="w-full" icon={<Camera size={18} />}>
+              Measure from a photo
             </Button>
           </Link>
           <Link to="/" className="w-full">
             <Button variant="ghost" className="w-full" icon={<ArrowLeft size={16} />}>
-              Back to Home
+              Back to home
             </Button>
           </Link>
         </div>

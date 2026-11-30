@@ -12,8 +12,6 @@ import { ApiKeysSection } from '../components/settings/ApiKeysSection';
 import { toast } from '../lib/toast';
 import { getFriendlyApiError } from '../utils/errors';
 import {
-  getArAutoPromptEnabled,
-  setArAutoPromptEnabled,
   queryCameraPermission,
   requestCameraPermission,
   type CameraPermissionState,
@@ -28,19 +26,12 @@ export function SettingsPage() {
   
   const { themePreference: theme, setTheme } = useTheme();
   const [notifications, setNotifications] = useState(true);
-  const [arAutoPrompt, setArAutoPrompt] = useState(() => getArAutoPromptEnabled());
   const [cameraPerm, setCameraPerm] = useState<CameraPermissionState>('unknown');
   const [requestingCam, setRequestingCam] = useState(false);
 
   useEffect(() => {
     queryCameraPermission().then(setCameraPerm);
   }, []);
-
-  const handleToggleArAutoPrompt = (val: boolean) => {
-    setArAutoPrompt(val);
-    setArAutoPromptEnabled(val);
-    toast.success(val ? 'Camera permission will be requested automatically on AR open.' : 'Auto-request disabled.');
-  };
 
   const handleRequestCamera = async () => {
     setRequestingCam(true);
@@ -185,7 +176,7 @@ export function SettingsPage() {
           <div className="w-full md:w-1/3">
             <h3 className="text-[15px] font-semibold text-text-primary mb-1">Camera &amp; AR Permissions</h3>
             <p className="text-sm text-text-secondary">
-              Control camera access for Live AR Measurement or re-request permissions if blocked by mistake.
+              Check if the browser has camera access. Live AR asks for the camera itself when you tap Start.
             </p>
           </div>
           <div className="w-full md:w-2/3">
@@ -214,13 +205,6 @@ export function SettingsPage() {
                     : 'Not Set'}
                 </Badge>
               </div>
-
-              <Toggle
-                checked={arAutoPrompt}
-                onChange={handleToggleArAutoPrompt}
-                label="Ask for camera permission when opening AR"
-                description="Automatically prompt for camera access when launching Live AR Measure."
-              />
 
               <div className="pt-2 flex flex-wrap items-center gap-3">
                 <Button
