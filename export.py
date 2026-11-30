@@ -53,15 +53,31 @@ EXCLUDED_FILENAMES = {
     "neon_sync.sql", "test_imports.py", "generate-icons.js", "postcss.config.js",
     ".prettierrc", ".eslintrc.cjs", "alembic.ini", "pytest.ini", "requirements-dev.txt",
     "render.env", "vercel.env", "roomcanvas.log", "polish.md",
+    # Backend measurement/calibration (nice-to-have but not core AI flow)
+    "calibration.py", "reference_objects.py", "vanishing_point.py", "measure.py",
     # Static legal/marketing/boilerplate pages & types (unnecessary for architecture reference)
     "AboutPage.tsx", "TermsPage.tsx", "PrivacyPage.tsx", "ContactPage.tsx",
     "ForgotPasswordPage.tsx", "ResetPasswordPage.tsx", "AuthActionPage.tsx", "NotFoundPage.tsx",
-    "declarations.d.ts", "vite-env.d.ts"
+    "SharedDesignPage.tsx",  # Simple sharing page, not core functionality
+    "declarations.d.ts", "vite-env.d.ts",
+    # Build/config files with minimal LLM value
+    ".npmrc", "vercel.json", "index.html",
+    # Utility files that are self-explanatory or low-value for LLMs
+    "ScrollToTop.tsx", "ids.ts", "cropImage.ts", "useClickOutside.ts", "useDebounce.ts", 
+    "useMediaQuery.ts", "useFeature.ts", "arMath.ts", "usePasswordStrength.ts", "logger.ts",
+    # Simple wrappers/primitives with no business logic
+    "Card.tsx", "Skeleton.tsx", "Toggle.tsx", "Tooltip.tsx", "ResponsiveImage.tsx",
+    # Auth layout pages (boilerplate)
+    "AuthLayout.tsx", "SetupLayout.tsx",
+    # Deployment/environment configs (not code architecture)
+    "render.yaml", "start-all.bat",
+    # CSS files (design tokens can be referenced but not needed in full)
+    "tokens.css", "CommandPalette.css"
 }
 
-# Explicitly allowed root files to share in reference exports
+# Explicitly allowed root files to share in reference exports (minimal deployment/meta files)
 SHARED_ROOT_FILES = {
-    "README.md", ".gitignore", "start-all.bat", "render.yaml", ".env.example", "LICENSE"
+    "README.md", ".gitignore", "LICENSE"
 }
 
 def is_secret_file(filename: str) -> bool:
