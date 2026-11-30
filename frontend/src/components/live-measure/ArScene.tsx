@@ -33,20 +33,22 @@ export function ArScene({
   const [overlayElement, setOverlayElement] = useState<HTMLDivElement | null>(null);
 
   const store = useMemo(() => {
-    if (!overlayElement) return null;
-    return createXRStore({
-      domOverlay: { root: overlayElement } as any,
-      requiredFeatures: ['hit-test'],
-      optionalFeatures: ['local-floor'],
-      meshDetection: false,
-      planeDetection: false,
-      depthSensing: false,
-      anchors: false,
-      layers: false,
-      hand: false,
-      controller: false,
-      offerSession: false,
-    } as any);
+    if (!overlayElement) {
+      logger.debug('[WebXR] No overlay element yet, store not created');
+      return null;
+    }
+    
+    try {
+      logger.debug('[WebXR] Creating XR store with overlay element');
+      const xrStore = createXRStore({
+        domOverlay: { root: overlayElement } as any,
+      } as any);
+      logger.debug('[WebXR] XR store created successfully');
+      return xrStore;
+    } catch (err) {
+      logger.debug('[WebXR] Failed to create XR store:', err);
+      return null;
+    }
   }, [overlayElement]);
 
   const [pointA, setPointA] = useState<THREE.Vector3 | null>(null);
@@ -199,15 +201,21 @@ export function ArScene({
   }, []);
 
   const startAR = useCallback(async () => {
-    if (isStarting || !store || !isCanvasReady) return;
+    if (isStarting || !store || !isCanvasReady) {
+      logger.debug('[WebXR] Cannot start: isStarting=' + isStarting + ', store=' + !!store + ', isCanvasReady=' + isCanvasReady);
+      return;
+    }
 
     setIsStarting(true);
     setCameraError(null);
+    logger.debug('[WebXR] Starting AR session flow');
 
     try {
       // Explicitly request camera permission before entering WebXR
+      logger.debug('[WebXR] Requesting camera permission');
       const permResult = await requestCameraPermission();
       onPermissionChange(permResult.state);
+      logger.debug('[WebXR] Permission result:', permResult.state);
 
       if (permResult.state !== 'granted') {
         setCameraError(
@@ -219,34 +227,55 @@ export function ArScene({
       }
 
       // Additional wait to ensure camera is fully released
-      await new Promise(resolve => setTimeout(resolve, 200));
+      logger.debug('[WebXR] Waiting for camera to be fully released...');
+      await new Promise(resolve => setTimeout(resolve, 300));
 
       try {
-        logger.debug('[WebXR] Attempting to enter AR session...');
-        const session = await store.enterAR();
+        logger.debug('[WebXR] Calling store.enterAR()...');
+        
+        // Add a promise race with timeout to catch hanging sessions
+        const sessionPromise = store.enterAR();
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          setTimeout(() => reject(new Error('XR session creation timed out after 15 seconds')), 15000);
+        });
+        
+        const session = await Promise.race([sessionPromise, timeoutPromise]);
         
         if (!session) {
-          throw new Error('Failed to create AR session');
+          throw new Error('enterAR returned null/undefined session');
         }
         
-        logger.debug('[WebXR] AR session started successfully');
+        logger.debug('[WebXR] AR session created, adding event listeners');
         
+        // Listen for session end
         session.addEventListener('end', () => {
-          logger.debug('[WebXR] AR session ended');
+          logger.debug('[WebXR] Session ended event fired');
           setIsStarting(false);
+          setIsSurfaceFound(false);
           onSessionEnd();
         });
         
+        // Listen for session errors
+        session.addEventListener('error', (event: any) => {
+          logger.debug('[WebXR] Session error event:', event);
+          setCameraError('AR session encountered an error. Please try again.');
+          setIsStarting(false);
+        });
+        
         // Session started successfully
+        logger.debug('[WebXR] AR session started successfully, calling onSessionStart');
         onSessionStart();
+        setIsStarting(false);
         
       } catch (err: any) {
-        logger.debug('[WebXR] AR session rejected:', err);
+        logger.debug('[WebXR] AR session failed:', err);
         
         // Provide user-friendly error messages
         let errorMessage = 'Unable to start AR session on this device.';
         
-        if (err?.message?.includes('supported') || err?.message?.includes('available')) {
+        if (err?.message?.includes('timeout') || err?.message?.includes('timed out')) {
+          errorMessage = 'AR session took too long to start. Try reloading the page.';
+        } else if (err?.message?.includes('supported') || err?.message?.includes('available')) {
           errorMessage = 'WebXR AR is not supported on this device or browser.';
           if (onUnsupported) {
             onUnsupported();
@@ -257,18 +286,22 @@ export function ArScene({
           errorMessage = 'AR requires a secure connection (HTTPS).';
         } else if (err?.name === 'SecurityError') {
           errorMessage = 'Security settings prevent AR access. Try reloading the page.';
-        } else if (err?.name === 'NotSupportedError') {
+        } else if (err?.name === 'NotSupportedError' || err?.name === 'NotAllowedError') {
           errorMessage = 'WebXR AR features are not supported on this device.';
           if (onUnsupported) {
             onUnsupported();
           }
+        } else if (err?.name === 'InvalidStateError') {
+          errorMessage = 'AR session failed to initialize. Try reloading the page.';
+        } else if (err?.message?.includes('null') || err?.message?.includes('undefined')) {
+          errorMessage = 'AR initialization failed. Please reload the page and try again.';
         }
         
         setCameraError(errorMessage);
         setIsStarting(false);
       }
     } catch (err: any) {
-      logger.debug('[WebXR] Permission request failed:', err);
+      logger.debug('[WebXR] Permission/startup failed:', err);
       setCameraError(err?.message || 'Failed to request camera permission');
       setIsStarting(false);
     }
@@ -490,15 +523,27 @@ export function ArScene({
         style={{ visibility: sessionActive ? 'visible' : 'hidden' }}
       >
         <Canvas
-          gl={{ alpha: true, antialias: true, powerPreference: 'high-performance' }}
+          gl={{ 
+            alpha: true, 
+            antialias: true, 
+            powerPreference: 'high-performance',
+            failIfMajorPerformanceCaveat: false // Don't fail on low-end devices
+          }}
+          frameloop="always" // Required for XR to work properly
           onCreated={({ gl }) => {
             try {
+              logger.debug('[WebXR] Canvas created callback');
               gl.setClearColor(0x000000, 0);
-              logger.debug('[WebXR] Canvas initialized successfully');
+              gl.xr.enabled = true; // Explicitly enable XR
+              logger.debug('[WebXR] WebGL renderer initialized', {
+                xrEnabled: gl.xr.enabled,
+                xrSupported: 'xr' in gl
+              });
               setIsCanvasReady(true);
             } catch (err) {
               logger.debug('[WebXR] Canvas initialization error:', err);
               setCameraError('Failed to initialize 3D graphics. Try refreshing the page.');
+              setIsCanvasReady(false);
             }
           }}
           onError={(err) => {

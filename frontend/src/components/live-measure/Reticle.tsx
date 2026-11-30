@@ -24,42 +24,47 @@ export function Reticle({ hitPositionRef, onSurfaceChange, snapPoints }: Reticle
   const targetScale = useMemo(() => new THREE.Vector3(1, 1, 1), []);
 
   useXRHitTest((results, getWorldMatrix) => {
-    if (results.length > 0) {
-      getWorldMatrix(matrixHelper, results[0]);
-      targetPos.setFromMatrixPosition(matrixHelper);
-      targetQuat.setFromRotationMatrix(matrixHelper);
+    try {
+      if (results.length > 0) {
+        getWorldMatrix(matrixHelper, results[0]);
+        targetPos.setFromMatrixPosition(matrixHelper);
+        targetQuat.setFromRotationMatrix(matrixHelper);
 
-      // Smart Magnetic Snapping (within 6cm of any existing point)
-      let snapped = false;
-      if (snapPoints && snapPoints.length > 0) {
-        for (const pt of snapPoints) {
-          if (targetPos.distanceTo(pt) < 0.06) {
-            targetPos.copy(pt);
-            snapped = true;
-            break;
+        // Smart Magnetic Snapping (within 6cm of any existing point)
+        let snapped = false;
+        if (snapPoints && snapPoints.length > 0) {
+          for (const pt of snapPoints) {
+            if (targetPos.distanceTo(pt) < 0.06) {
+              targetPos.copy(pt);
+              snapped = true;
+              break;
+            }
           }
         }
-      }
-      isSnappedRef.current = snapped;
+        isSnappedRef.current = snapped;
 
-      if (!hitPositionRef.current) {
-        hitPositionRef.current = targetPos.clone();
+        if (!hitPositionRef.current) {
+          hitPositionRef.current = targetPos.clone();
+        } else {
+          hitPositionRef.current.copy(targetPos);
+        }
+
+        if (!foundRef.current) {
+          foundRef.current = true;
+          onSurfaceChange(true);
+        }
       } else {
-        hitPositionRef.current.copy(targetPos);
+        hitPositionRef.current = null;
+        hasInitializedPose.current = false;
+        isSnappedRef.current = false;
+        if (foundRef.current) {
+          foundRef.current = false;
+          onSurfaceChange(false);
+        }
       }
-
-      if (!foundRef.current) {
-        foundRef.current = true;
-        onSurfaceChange(true);
-      }
-    } else {
-      hitPositionRef.current = null;
-      hasInitializedPose.current = false;
-      isSnappedRef.current = false;
-      if (foundRef.current) {
-        foundRef.current = false;
-        onSurfaceChange(false);
-      }
+    } catch (err) {
+      console.warn('[Reticle] Hit test error:', err);
+      // Don't throw, just skip this frame
     }
   }, 'viewer');
 
