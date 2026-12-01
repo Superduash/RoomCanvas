@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -82,6 +82,22 @@ export function ResultsPage() {
     if (activeGeneration) setActiveGenerationId(activeGeneration.id);
     return () => setActiveGenerationId(null);
   }, [activeGeneration, setActiveGenerationId]);
+
+  // Notify once when active generation transitions from pending/analyzed -> completed
+  const prevStatusRef = useRef<{ id: number; status: string } | null>(null);
+  useEffect(() => {
+    if (!activeGeneration) return;
+    const prev = prevStatusRef.current;
+    if (
+      prev &&
+      prev.id === activeGeneration.id &&
+      (prev.status === 'pending' || prev.status === 'analyzed') &&
+      activeGeneration.status === 'completed'
+    ) {
+      toast.success('Your design is ready');
+    }
+    prevStatusRef.current = { id: activeGeneration.id, status: activeGeneration.status };
+  }, [activeGeneration]);
 
   const navigate = useNavigate();
   const generateDesign = useGenerateDesign();
@@ -510,7 +526,13 @@ export function ResultsPage() {
                 </div>
               </div>
             ) : !isCompleted && !isFailed ? (
-              <RegeneratingState isCompleted={isCompleted} isFailed={isFailed} />
+              <RegeneratingState
+                generationId={activeGeneration.id}
+                stage={activeGeneration.stage}
+                stageDetail={activeGeneration.stage_detail}
+                isCompleted={isCompleted}
+                isFailed={isFailed}
+              />
             ) : isCompleted && variation ? (
               <>
                 {viewMode === 'compare' && (
@@ -847,30 +869,92 @@ function ResultsSkeleton() {
 
 const REGEN_STEPS = [
   'Applying your changes...',
-  'Adjusting layout...',
+  'Understanding your request...',
   'Rendering materials and lighting...',
   'Finalizing your design...',
 ];
 
-function RegeneratingState({ isCompleted, isFailed }: { isCompleted: boolean; isFailed: boolean }) {
-  const [currentStep, setCurrentStep] = useState(0);
+function stageToStepIndex(stage?: string | null): number {
+  switch (stage) {
+    case 'queued':
+    case 'uploading':
+      return 0;
+    case 'scanning':
+    case 'planning':
+      return 1;
+    case 'designing':
+      return 2;
+    case 'saving':
+    case 'verifying':
+    case 'done':
+      return 3;
+    default:
+      return 0;
+  }
+}
+
+function RegeneratingState({
+  generationId,
+  stage,
+  stageDetail,
+  isCompleted,
+  isFailed,
+}: {
+  generationId: number;
+  stage?: string | null;
+  stageDetail?: string | null;
+  isCompleted: boolean;
+  isFailed: boolean;
+}) {
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [cancelling, setCancelling] = useState(false);
 
   useEffect(() => {
-    if (isCompleted || isFailed) {
-      setCurrentStep(REGEN_STEPS.length - 1);
-      return;
+    setElapsedSec(0);
+    if (isCompleted || isFailed) return;
+    const timer = setInterval(() => {
+      setElapsedSec((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [generationId, isCompleted, isFailed]);
+
+  const currentStep = isCompleted || isFailed ? REGEN_STEPS.length - 1 : stageToStepIndex(stage);
+
+  const handleCancel = async () => {
+    setCancelling(true);
+    try {
+      const { api } = await import('../api/client');
+      await api.post(`/generate/${generationId}/cancel`);
+      toast.info('Generation cancelled');
+    } catch {
+      toast.error('Could not cancel right now');
+    } finally {
+      setCancelling(false);
     }
-    const interval = setInterval(() => {
-      setCurrentStep(prev => prev < REGEN_STEPS.length - 1 ? prev + 1 : prev);
-    }, 2500);
-    return () => clearInterval(interval);
-  }, [isCompleted, isFailed]);
+  };
 
   return (
-    <div className="w-full aspect-[4/3] sm:aspect-[16/10] lg:aspect-[16/9] flex flex-col items-center justify-center bg-surface-alt rounded-xl border border-border p-6 shadow-inner">
+    <div className="w-full aspect-[4/3] sm:aspect-[16/10] lg:aspect-[16/9] flex flex-col items-center justify-center gap-4 bg-surface-alt rounded-xl border border-border p-6 shadow-inner">
       <div className="max-w-md w-full">
         <AnalysisStepper steps={REGEN_STEPS} currentIndex={currentStep} />
       </div>
+      {stageDetail && (
+        <p className="text-xs font-medium text-text-secondary">{stageDetail}</p>
+      )}
+      {elapsedSec >= 90 && !isCompleted && !isFailed && (
+        <div className="flex flex-col items-center gap-2 pt-2">
+          <p className="text-xs text-text-tertiary">This is taking longer than usual…</p>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            loading={cancelling}
+            onClick={handleCancel}
+          >
+            Cancel
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

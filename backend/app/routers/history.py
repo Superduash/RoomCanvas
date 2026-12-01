@@ -2,7 +2,7 @@
 history.py — History, generation fetch, variation select, delete.
 Caches read operations; invalidates on every mutation.
 """
-from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks, Request
+from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks, Request, Response
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy import select
@@ -58,8 +58,10 @@ async def list_history(
 )
 async def get_project_timeline(
     project_id: int,
+    response: Response,
     repo: GenerationRepository = Depends(get_repo),
 ):
+    response.headers["Cache-Control"] = "no-store"
     timeline = await repo.get_project_timeline(project_id)
     if not timeline:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Project {project_id} not found.")
