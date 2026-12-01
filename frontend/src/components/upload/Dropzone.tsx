@@ -91,8 +91,35 @@ export function Dropzone({ onFileAccepted, maxSizeMB, allowedTypes, previewUrl, 
     multiple: false,
     noClick: true,
     noKeyboard: false,
-    disabled: isMobile, // Disable dropzone on mobile
   });
+
+  // Allow copy-pasting images (Ctrl+V / Cmd+V) anywhere on the upload page
+  useEffect(() => {
+    const handlePaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const blob = item.getAsFile();
+          if (blob) {
+            e.preventDefault();
+            const ext = blob.type.split('/')[1] || 'png';
+            const namedFile = blob.name && blob.name !== 'image.png'
+              ? blob
+              : new File([blob], `pasted-room.${ext}`, { type: blob.type });
+            validateAndAcceptFile(namedFile);
+            return;
+          }
+        }
+      }
+    };
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, [validateAndAcceptFile]);
 
   // Handle camera capture
   const handleCameraClick = useCallback(() => {
@@ -130,7 +157,23 @@ export function Dropzone({ onFileAccepted, maxSizeMB, allowedTypes, previewUrl, 
   if (previewUrl) {
     return (
       <div className="flex flex-col gap-3">
-        <div className="relative aspect-[4/3] rounded-xl overflow-hidden border border-border shadow-sm group bg-surface-alt">
+        {/* Hidden file input for Replace button */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={allowedTypes.join(',')}
+          onChange={handleFileInputChange}
+          className="hidden"
+          aria-label="Choose file from device"
+        />
+        <div
+          {...getRootProps()}
+          className={cn(
+            "relative aspect-[4/3] rounded-xl overflow-hidden border shadow-sm group bg-surface-alt transition-all",
+            isDragActive ? "border-accent ring-2 ring-accent/40" : "border-border"
+          )}
+        >
+          <input {...getInputProps()} />
           <img
             src={previewUrl}
             alt="Room preview"
@@ -198,27 +241,27 @@ export function Dropzone({ onFileAccepted, maxSizeMB, allowedTypes, previewUrl, 
       />
 
       <div
-        {...(isMobile ? {} : getRootProps())}
+        {...getRootProps()}
         className={cn(
           'relative flex flex-col items-center justify-center rounded-xl transition-all duration-200',
           isMobile ? 'border border-border bg-surface py-8 px-4' : 'border-2 border-dashed',
           !isMobile && 'min-h-[240px] sm:min-h-[280px] py-6 sm:py-8 px-4 sm:px-6',
           !isMobile && 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2',
-          !isMobile && isDragActive && 'border-accent bg-accent-subtle scale-[1.01] shadow-sm',
-          !isMobile && !isDragActive && errorMessage && 'border-danger bg-danger-subtle',
-          !isMobile && !isDragActive && !errorMessage && 'border-border-strong bg-surface hover:border-accent/40 hover:bg-accent/[0.02]'
+          isDragActive && 'border-accent bg-accent-subtle scale-[1.01] shadow-sm',
+          !isDragActive && errorMessage && 'border-danger bg-danger-subtle',
+          !isDragActive && !errorMessage && 'border-border-strong bg-surface hover:border-accent/40 hover:bg-accent/[0.02]'
         )}
       >
-        {!isMobile && <input {...getInputProps()} />}
+        <input {...getInputProps()} />
 
         <div className="flex flex-col items-center gap-4 text-center max-w-sm w-full">
           <div>
             <p className="text-sm sm:text-base font-semibold text-text-primary mb-1 sm:mb-1.5">
-              {!isMobile && isDragActive ? 'Drop your photo here' : 'Add a room photo'}
+              {isDragActive ? 'Drop your photo here' : 'Add a room photo'}
             </p>
             {!isMobile && (
               <p className="text-xs sm:text-sm text-text-secondary mb-0.5 sm:mb-1">
-                Drag & drop or click to browse
+                Drag &amp; drop, paste (Ctrl+V), or browse
               </p>
             )}
             <p className="text-[11px] sm:text-xs text-text-tertiary font-mono">
