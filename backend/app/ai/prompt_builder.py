@@ -57,6 +57,13 @@ def estimate_tokens(text: str) -> int:
     return len(text.split()) * 1.3  # rough word-to-token estimate, good enough for a guardrail
 
 def get_analysis_prompt(style_id: str) -> str:
+    if style_id in ("auto", "personal", ""):
+        style_hint = (
+            "No specific style is forced. Assess the room's natural character and architecture, "
+            "suggest clearing clutter/garbage, and recommend cohesive furniture, decor, and lighting upgrades that naturally fit the room."
+        )
+        return ANALYSIS_PROMPT_V1.format(style_hint=style_hint)
+
     style_info = STYLE_TEMPLATES.get(style_id)
     if style_info:
         palette_names = [p["name"] if isinstance(p, dict) else str(p) for p in style_info.get("palette", [])]

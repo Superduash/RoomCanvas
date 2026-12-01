@@ -147,6 +147,36 @@ export function UploadPage() {
               aria-label="Design style"
               className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4"
             >
+              {/* Option to let AI decide without forcing a fixed style */}
+              <Card
+                key="auto"
+                interactive
+                selected={selectedStyleId === 'auto'}
+                onClick={() => setSelectedStyle('auto')}
+                role="radio"
+                aria-checked={selectedStyleId === 'auto'}
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedStyle('auto');
+                  }
+                }}
+                className="sm:col-span-2 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 group active:scale-[0.99] transition-transform touch-manipulation"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base sm:text-lg font-semibold text-text-primary">
+                      No Fixed Style (Let AI Decide)
+                    </h3>
+                    <Badge variant="accent">Auto</Badge>
+                  </div>
+                  <p className="text-sm text-text-secondary leading-relaxed">
+                    Keep your room&apos;s natural character, clear away clutter, and let AI choose fitting furniture and lighting.
+                  </p>
+                </div>
+              </Card>
+
               {styles?.map((style) => (
                 <Card
                   key={style.id}

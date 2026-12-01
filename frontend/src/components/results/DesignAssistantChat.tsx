@@ -24,6 +24,32 @@ interface DesignAssistantChatProps {
   isRefinement?: boolean;
 }
 
+function renderFormattedReply(text: string) {
+  const lines = text.split('\n');
+  return (
+    <div className="space-y-1.5">
+      {lines.map((rawLine, idx) => {
+        const trimmed = rawLine.trim();
+        if (!trimmed) return null;
+        const isBullet = /^[-*]\s+/.test(trimmed);
+        const cleanLine = isBullet ? trimmed.replace(/^[-*]\s+/, '• ') : trimmed;
+        // Render **bold** cleanly and strip any stray single * markers
+        const parts = cleanLine.split(/(\*\*[^*]+\*\*)/g);
+        return (
+          <p key={idx} className={isBullet ? 'pl-1.5' : undefined}>
+            {parts.map((part, j) => {
+              if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+                return <strong key={j} className="font-semibold text-text-primary">{part.slice(2, -2)}</strong>;
+              }
+              return <span key={j}>{part.replace(/\*/g, '')}</span>;
+            })}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
 const STARTER_PROMPTS = [
   'Why were these colors chosen?',
   'What should I buy or change first?',
@@ -167,7 +193,7 @@ export function DesignAssistantChat({
                   : 'bg-surface-alt border border-border text-text-primary mr-4'
               )}
             >
-              {m.content}
+              {m.role === 'assistant' ? renderFormattedReply(m.content) : m.content}
             </div>
           ))}
           {loading && (

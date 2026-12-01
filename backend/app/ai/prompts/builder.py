@@ -77,6 +77,13 @@ def build_design_prompt(
     if opts.style_text and not opts.style_id:
         task_line = f'Edit this photo of a {room_type.replace("_", " ") if room_type else "room"} in a "{opts.style_text}" style.'
         applied.append(f"Style: {opts.style_text}")
+    elif eff_style_id in ("auto", "personal", ""):
+        task_line = (
+            f'Improve and refresh this photo of a {room_type.replace("_", " ") if room_type else "room"} '
+            "with a cohesive, natural interior design that suits the room's existing architecture and character. "
+            "Clear away any clutter or garbage, enhance the lighting, and elevate the space naturally."
+        )
+        applied.append("Style: Auto (fit existing room)")
     else:
         task_line = f'Edit this photo of a {room_type.replace("_", " ") if room_type else "room"} in a {style_name} style.'
         applied.append(f"Style: {style_name}")
@@ -235,8 +242,9 @@ def build_refine_prompt(
     if is_removal and clean_instr:
         body = (
             f'Edit this room photo: "{clean_instr}". '
-            "Remove that item completely and naturally continue the floor, wall, and baseboard behind it. "
-            "Keep everything else in the room, including walls, windows, lighting, and other furniture, unchanged."
+            "Remove every matching item completely (including smaller tabletop or corner ones if applicable) and naturally continue the floor, wall, and baseboard behind it. "
+            "Keep everything else in the room, including walls, windows, lighting, and other furniture, unchanged. "
+            "Do not add, remove, or restyle cushions, pillows, artwork, or other decor, and keep all lamps and ceiling lights at their exact current brightness and on/off state."
         )
         applied.append("Removal edit")
     elif clean_instr and is_full_layout:
@@ -249,7 +257,8 @@ def build_refine_prompt(
     elif clean_instr:
         body = (
             f'Edit this room photo: "{clean_instr}". '
-            "Keep all other furniture, walls, windows, lighting direction, and camera angle unchanged."
+            "Keep all other furniture, walls, windows, lighting direction, and camera angle unchanged. "
+            "Do not add, remove, or restyle unrelated cushions, pillows, or artwork, and keep untouched lamps and ceiling lights at their exact current brightness and on/off state."
         )
         applied.append("Text edit")
     else:

@@ -138,9 +138,15 @@ async def ask_about_design(
         except Exception:
             analysis_block = "Stored analysis is unavailable (invalid JSON)."
 
+    style_label = (
+        "Natural / AI-recommended (no fixed style)"
+        if gen.style in ("auto", "personal", "", None)
+        else gen.style.replace("_", " ").title()
+    )
+
     system_prompt = (
         "You are RoomCanvas AI's concise, helpful interior design assistant.\n"
-        f"Active design style: {gen.style}\n"
+        f"Active design style: {style_label}\n"
         f"Active edit instruction/prompt: {gen.redesign_prompt or 'Initial redesign'}\n\n"
         f"{analysis_block}\n\n"
         "STRICT GROUNDING RULES:\n"
@@ -149,7 +155,8 @@ async def ask_about_design(
         "2. If the stored analysis is marked INHERITED ORIGINAL/PARENT ROOM ANALYSIS, explicitly note that it reflects "
         "the original room before edits and must not be assumed to describe newly edited items.\n"
         "3. Never invent room dimensions, exact prices, or objects that are neither visible nor in the stored analysis.\n"
-        "4. Keep answers concise, practical, and directly focused on the user's question."
+        "4. Keep answers concise, practical, and directly focused on the user's question.\n"
+        "5. Do NOT use raw Markdown asterisks (* or **) — write clean plain prose or simple bullet points using '• '."
     )
 
     messages = [{"role": t.role, "content": t.content} for t in req.history[-8:]]

@@ -4,7 +4,9 @@
  */
 export function formatStyleName(style: string | null | undefined): string {
   if (!style) return 'Unknown Style';
-  
+  if (style === 'auto') return 'AI Recommended';
+  if (style === 'personal') return 'Personal Room';
+
   return style
     .split(/[_-]/)
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())

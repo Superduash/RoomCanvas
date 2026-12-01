@@ -106,7 +106,7 @@ export function DimensionCard({ width, length, confidence, units = 'imperial', o
             Estimated Dimensions
           </h4>
         </div>
-        <div className="flex items-end justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-baseline gap-1">
             <span className="text-3xl font-semibold tracking-tight text-text-primary">
               {displayW}{unitSymbol}
@@ -117,7 +117,7 @@ export function DimensionCard({ width, length, confidence, units = 'imperial', o
             </span>
           </div>
           {confidence && (
-            <Badge variant={confidenceVariant[confidence] || 'info'} className="mb-1 hidden sm:inline-flex" dot>
+            <Badge variant={confidenceVariant[confidence] || 'info'} className="shrink-0 hidden sm:inline-flex" dot>
               {confidence} accuracy
             </Badge>
           )}
@@ -133,11 +133,11 @@ export function DimensionCard({ width, length, confidence, units = 'imperial', o
       </div>
       
       {/* ASCII-like SVG Floorplan */}
-      <div className="flex-shrink-0 relative w-32 h-24 bg-surface-alt border border-border-strong rounded-lg flex items-center justify-center">
-        <svg width="80%" height="80%" viewBox="0 0 100 80" className="opacity-60 text-text-tertiary" preserveAspectRatio="xMidYMid meet">
+      <div className="flex-shrink-0 relative w-36 h-24 bg-surface-alt border border-border-strong rounded-lg flex items-center justify-center p-1">
+        <svg width="100%" height="100%" viewBox="-16 -12 132 104" className="opacity-70 text-text-tertiary overflow-visible" preserveAspectRatio="xMidYMid meet">
           <rect x="10" y="10" width="80" height="60" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="4 2" />
-          <text x="50" y="7" fontSize="10" fill="currentColor" textAnchor="middle" fontWeight="bold">{displayW}{unitSymbol}</text>
-          <text x="5" y="40" fontSize="10" fill="currentColor" textAnchor="middle" transform="rotate(-90 5,40)" fontWeight="bold">{displayL}{unitSymbol}</text>
+          <text x="50" y="3" fontSize="10" fill="currentColor" textAnchor="middle" fontWeight="bold">{displayW}{unitSymbol}</text>
+          <text x="2" y="40" fontSize="10" fill="currentColor" textAnchor="middle" transform="rotate(-90 2,40)" fontWeight="bold">{displayL}{unitSymbol}</text>
         </svg>
       </div>
     </div>

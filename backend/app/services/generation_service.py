@@ -115,7 +115,7 @@ class GenerationService:
                 "original_width": generation.original_width,
                 "original_height": generation.original_height,
                 "image_hash": generation.image_hash,
-                "style": effective_style if effective_style != "personal" else "modern_minimalist",
+                "style": effective_style if effective_style != "personal" else "auto",
                 "title": generation.title,
                 "room_type_detected": generation.room_type_detected,
                 "redesign_prompt": instruction or generation.redesign_prompt,
