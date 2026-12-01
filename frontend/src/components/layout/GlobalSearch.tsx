@@ -16,6 +16,7 @@ const PAGES = [
   { label: 'New Design', path: '/upload' },
   { label: 'History', path: '/history' },
   { label: 'Library', path: '/history' },
+  { label: 'Live AR Measure', path: '/measure' },
   { label: 'Profile', path: '/profile' },
   { label: 'Settings', path: '/settings' },
 ];
@@ -111,14 +112,23 @@ export function GlobalSearch({ isMobile = false, onNavigate }: GlobalSearchProps
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Cmd+K shortcut
+  // '/' shortcut focuses search (Ctrl+K / Cmd+K is reserved for Navigation Menu)
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-        e.preventDefault();
-        inputRef.current?.focus();
-        setIsOpen(true);
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
       }
+      e.preventDefault();
+      inputRef.current?.focus();
+      setIsOpen(true);
     };
     document.addEventListener('keydown', handleGlobalKeyDown);
     return () => document.removeEventListener('keydown', handleGlobalKeyDown);
@@ -262,11 +272,27 @@ export function GlobalSearch({ isMobile = false, onNavigate }: GlobalSearchProps
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault();
-        setActiveIndex((prev) => (prev + 1) % items.length);
+        if (items.length > 0) {
+          setActiveIndex((prev) => (prev + 1) % items.length);
+        }
         break;
       case 'ArrowUp':
         e.preventDefault();
-        setActiveIndex((prev) => (prev - 1 + items.length) % items.length);
+        if (items.length > 0) {
+          setActiveIndex((prev) => (prev - 1 + items.length) % items.length);
+        }
+        break;
+      case 'Home':
+        if (items.length > 0) {
+          e.preventDefault();
+          setActiveIndex(0);
+        }
+        break;
+      case 'End':
+        if (items.length > 0) {
+          e.preventDefault();
+          setActiveIndex(items.length - 1);
+        }
         break;
       case 'Enter':
         e.preventDefault();
@@ -316,6 +342,8 @@ export function GlobalSearch({ isMobile = false, onNavigate }: GlobalSearchProps
           onKeyDown={handleKeyDown}
           placeholder="Search..."
           role="combobox"
+          aria-label="Search designs, styles, and pages"
+          aria-keyshortcuts="/"
           aria-expanded={isOpen}
           aria-controls="search-listbox"
           aria-activedescendant={activeId}
@@ -339,8 +367,8 @@ export function GlobalSearch({ isMobile = false, onNavigate }: GlobalSearchProps
         ) : (
           !isMobile && (
             <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
-              <kbd className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-border bg-surface text-[10px] font-medium text-text-tertiary">
-                <span className="text-[11px]">⌘</span>K
+              <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded border border-border bg-surface text-[11px] font-mono text-text-tertiary">
+                /
               </kbd>
             </div>
           )
