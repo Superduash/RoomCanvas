@@ -15,9 +15,9 @@ from app.ai.prompts.options import DesignOptions, from_legacy_customization
 from app.ai.providers.provider_registry import get_image_provider, get_text_provider
 from app.cache import invalidate_history_cache
 from app.cache import bump_history_version
-from app.cache.redis_cache import cached_json_async
+from app.cache.redis_cache import get_json_async, set_json_async
 from app.config import settings
-from app.database.models import Generation
+from app.database.models import Generation, User
 from app.database.session import engine
 from app.repositories.generation_repository import GenerationRepository
 from app.services.storage_service import StorageService
@@ -27,6 +27,19 @@ from app.utils.exceptions import InferenceServiceError
 from app.utils.image_utils import resize_for_upload
 
 logger = logging.getLogger(__name__)
+
+
+def _is_valid_room_scan(res: dict | None) -> bool:
+    """Flexible validation: a scan is useful if it detects objects OR identifies room type with palette/dimensions."""
+    if not isinstance(res, dict) or not res:
+        return False
+    has_objects = (len(res.get("movable_objects") or []) + len(res.get("built_in_objects") or [])) > 0
+    room_type = str(res.get("room_type") or "").strip().lower()
+    has_room = bool(room_type and room_type != "unknown")
+    has_palette = len(res.get("color_palette") or []) > 0
+    dims = res.get("estimated_dimensions") or {}
+    has_dims = (dims.get("width_ft", 0) or 0) > 0 and (dims.get("length_ft", 0) or 0) > 0
+    return has_objects or (has_room and (has_palette or has_dims))
 
 SHOWCASE_DIR = Path(__file__).resolve().parent.parent.parent / "showcase"
 
@@ -86,9 +99,11 @@ class GenerationService:
             effective_style = customization.style_override
 
         clean_opts = options.validate_and_clean() if options else from_legacy_customization(customization, effective_style)
+        if instruction and not clean_opts.notes:
+            clean_opts.notes = instruction[:300]
         opts_json = clean_opts.model_dump_json()
 
-        if generation.status == "completed" and force_new:
+        if generation.status in ("completed", "personal") and force_new:
             children = await self.repository.get_children(generation.id)
             pending_child = next((c for c in children if c.status in ("pending", "analyzed")), None)
             if pending_child:
@@ -100,8 +115,11 @@ class GenerationService:
                 "original_width": generation.original_width,
                 "original_height": generation.original_height,
                 "image_hash": generation.image_hash,
-                "style": effective_style,
-                "redesign_prompt": generation.redesign_prompt,
+                "style": effective_style if effective_style != "personal" else "modern_minimalist",
+                "title": generation.title,
+                "room_type_detected": generation.room_type_detected,
+                "redesign_prompt": instruction or generation.redesign_prompt,
+                "change_summary": (instruction or "")[:120] or None,
                 "options_json": opts_json,
                 "prompt_version": "design-v2",
                 "analysis_json": generation.analysis_json,
@@ -203,23 +221,67 @@ class GenerationService:
                         pass
 
                 if not analysis_data:
-                    async def fetch_analysis():
-                        text_provider = await get_text_provider(session, generation.user_id)
-                        res = await text_provider.analyze_room(image_bytes, "image/jpeg", effective_style)
-                        from app.services.analysis_service import compute_budget_summary
-                        all_objects = res.get("movable_objects", []) + res.get("built_in_objects", [])
-                        res["budget_summary"] = compute_budget_summary(all_objects)
-                        res.pop("estimated_budget_range", None)
-                        return res
-
                     image_hash = generation.image_hash
                     if not image_hash:
                         import hashlib
                         image_hash = hashlib.sha256(image_bytes).hexdigest()
                         generation.image_hash = image_hash
 
+                    user_currency = "USD"
+                    user_units = "imperial"
+                    if generation.user_id:
+                        owner = await session.get(User, generation.user_id)
+                        if owner:
+                            user_currency = (owner.currency or "USD").upper()
+                            user_units = owner.units or "imperial"
+
+                    scan_key = f"analysis:{image_hash}:scan-v3"
+                    reco_key = f"reco:{image_hash}:{effective_style}:{user_currency}:{user_units}:v1"
+
                     try:
-                        analysis_data = await cached_json_async(f"analysis:{image_hash}:scan-v2", 7200, fetch_analysis)
+                        cached_reco = await get_json_async(reco_key)
+                        if isinstance(cached_reco, dict) and _is_valid_room_scan(cached_reco):
+                            analysis_data = cached_reco
+                        else:
+                            cached_scan = await get_json_async(scan_key)
+                            text_provider = await get_text_provider(session, generation.user_id)
+                            res = await text_provider.analyze_room(image_bytes, "image/jpeg", effective_style)
+
+                            # Merge cached room geometry if the new call missed dimensions/built-ins
+                            if isinstance(cached_scan, dict) and isinstance(res, dict):
+                                res_dims = res.get("estimated_dimensions") or {}
+                                scan_dims = cached_scan.get("estimated_dimensions") or {}
+                                if (res_dims.get("width_ft", 0) or 0) <= 0 and (scan_dims.get("width_ft", 0) or 0) > 0:
+                                    res["estimated_dimensions"] = scan_dims
+                                if not res.get("built_in_objects") and cached_scan.get("built_in_objects"):
+                                    res["built_in_objects"] = cached_scan["built_in_objects"]
+                                if (not res.get("room_type") or str(res.get("room_type")).lower() == "unknown") and cached_scan.get("room_type"):
+                                    res["room_type"] = cached_scan["room_type"]
+
+                            from app.services.analysis_service import compute_budget_summary
+                            all_objects = (res.get("movable_objects") or []) + (res.get("built_in_objects") or [])
+                            res["budget_summary"] = compute_budget_summary(all_objects)
+                            res.pop("estimated_budget_range", None)
+
+                            if _is_valid_room_scan(res):
+                                if not isinstance(cached_scan, dict):
+                                    room_only = {
+                                        "room_type": res.get("room_type"),
+                                        "estimated_dimensions": res.get("estimated_dimensions"),
+                                        "built_in_objects": res.get("built_in_objects") or [],
+                                        "layout_notes": res.get("layout_notes"),
+                                        "space_occupancy": res.get("space_occupancy"),
+                                        "open_floor_area_pct": res.get("open_floor_area_pct"),
+                                    }
+                                    await set_json_async(scan_key, room_only, 7200)
+                                await set_json_async(reco_key, res, 7200)
+                            else:
+                                res["analysis_confidence"] = 0.0
+                                logger.warning(
+                                    f"Generation id={generation.id}: degraded scan from model={getattr(text_provider, 'model', 'unknown')} — not caching"
+                                )
+                            analysis_data = res
+
                         generation.analysis_json = json.dumps(analysis_data)
                         generation.scan_json = json.dumps(analysis_data)
                         generation.room_type_detected = analysis_data.get("room_type") or generation.room_type_detected

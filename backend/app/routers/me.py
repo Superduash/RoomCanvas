@@ -56,13 +56,15 @@ async def get_room_options(room_type: str):
 
 
 class PreferencesPayload(BaseModel):
-    moods: list[str] = []
-    colors: list[str] = []
-    avoid: list[str] = []
-    household: list[str] = []
+    moods: list[str] | None = None
+    colors: list[str] | None = None
+    avoid: list[str] | None = None
+    household: list[str] | None = None
     currency: str | None = None
     units: Literal["metric", "imperial"] | None = None
     change_level: Literal["light", "balanced", "full"] | None = None
+    default_budget: Literal["Budget", "Mid", "Premium"] | None = None
+    default_lighting: Literal["Warm", "Cool", "Natural"] | None = None
 
 
 @router.get("/me/preferences")
@@ -79,8 +81,10 @@ async def get_my_preferences(user: User = Depends(get_current_user)):
         "avoid": prefs.get("avoid", []),
         "household": prefs.get("household", []),
         "currency": user.currency or prefs.get("currency") or "USD",
-        "units": user.units or prefs.get("units") or "metric",
+        "units": user.units or prefs.get("units") or "imperial",
         "change_level": prefs.get("change_level") or "balanced",
+        "default_budget": prefs.get("default_budget") or "Mid",
+        "default_lighting": prefs.get("default_lighting") or "Warm",
     }
 
 
@@ -90,16 +94,25 @@ async def update_my_preferences(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    existing = {}
+    if user.preferences_json:
+        try:
+            existing = json.loads(user.preferences_json)
+        except Exception:
+            existing = {}
+
     prefs = {
-        "moods": payload.moods[:3],
-        "colors": payload.colors[:3],
-        "avoid": payload.avoid[:6],
-        "household": payload.household[:4],
-        "change_level": payload.change_level or "balanced",
+        "moods": (payload.moods if payload.moods is not None else existing.get("moods", []))[:3],
+        "colors": (payload.colors if payload.colors is not None else existing.get("colors", []))[:3],
+        "avoid": (payload.avoid if payload.avoid is not None else existing.get("avoid", []))[:6],
+        "household": (payload.household if payload.household is not None else existing.get("household", []))[:4],
+        "change_level": payload.change_level or existing.get("change_level") or "balanced",
+        "default_budget": payload.default_budget or existing.get("default_budget") or "Mid",
+        "default_lighting": payload.default_lighting or existing.get("default_lighting") or "Warm",
     }
     user.preferences_json = json.dumps(prefs)
     if payload.currency:
-        user.currency = payload.currency[:8]
+        user.currency = payload.currency[:8].upper()
     if payload.units:
         user.units = payload.units
     await db.commit()

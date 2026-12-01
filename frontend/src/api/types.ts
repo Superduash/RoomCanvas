@@ -42,7 +42,7 @@ export interface Variation {
   blurhash?: string | null;
 }
 
-export type GenerationStatus = 'pending' | 'analyzed' | 'completed' | 'failed' | 'failed_analysis' | 'cancelled';
+export type GenerationStatus = 'pending' | 'analyzed' | 'completed' | 'failed' | 'failed_analysis' | 'cancelled' | 'personal';
 
 export interface EditReport {
   met: string[];

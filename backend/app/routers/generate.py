@@ -68,7 +68,8 @@ async def generate_design(
         request.analysis_id,
         force_new=request.force_new,
         customization=request.customization,
-        user_id=current_user.id
+        user_id=current_user.id,
+        instruction=request.instruction,
     )
     
     # 2. Invalidate cache so UI sees status change

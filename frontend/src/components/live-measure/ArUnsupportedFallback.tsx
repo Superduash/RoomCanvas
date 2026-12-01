@@ -1,4 +1,4 @@
-import { ArrowLeft, Camera, Smartphone } from 'lucide-react';
+import { ArrowLeft, Camera, ExternalLink, Smartphone } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '../primitives/Button';
 import { motion } from 'framer-motion';
@@ -27,8 +27,34 @@ export function ArUnsupportedFallback({ reason }: ArUnsupportedFallbackProps) {
           Live AR measure works in Chrome on Android phones that support ARCore.
         </p>
         {reason && (
-          <p className="text-sm text-text-tertiary mb-8 leading-relaxed max-w-sm">{reason}</p>
+          <p className="text-sm text-text-tertiary mb-6 leading-relaxed max-w-sm">{reason}</p>
         )}
+
+        <div className="w-full rounded-xl border border-border bg-surface-alt/50 p-4 mb-6 text-left space-y-2.5">
+          <p className="text-xs font-medium text-text-secondary">
+            Want to check if your browser or device supports Live AR?
+          </p>
+          <div className="flex flex-col gap-2">
+            <a
+              href="https://immersiveweb.dev/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-between text-xs font-medium text-accent hover:text-accent-hover transition-colors"
+            >
+              <span>Check WebXR &amp; AR browser support</span>
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            </a>
+            <a
+              href="https://developers.google.com/ar/devices"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-between text-xs font-medium text-accent hover:text-accent-hover transition-colors"
+            >
+              <span>View list of ARCore supported devices</span>
+              <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            </a>
+          </div>
+        </div>
 
         <div className="flex flex-col gap-3 w-full">
           <Link to="/history" className="w-full">

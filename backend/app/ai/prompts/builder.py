@@ -160,7 +160,7 @@ def build_design_prompt(
         chosen_items = style_items[:item_count]
         style_parts = []
         if chosen_items:
-            style_parts.append(f"Key pieces: {', '.join(chosen_items)}.")
+            style_parts.append(f"Suggested design elements: {', '.join(chosen_items)}.")
         if style_palette and item_count >= 2:
             style_parts.append(f"Palette: {', '.join(style_palette[:3])}.")
         if accent_clause:
@@ -210,15 +210,27 @@ def build_design_prompt(
     )
 
 
+_FULL_LAYOUT_KEYWORDS = (
+    "redesign", "rearrange", "new layout", "full makeover",
+    "completely change", "reorganize", "re-arrange", "overhaul",
+)
+
+
 def build_refine_prompt(
     provider: str,
     instruction: str | None,
     opts: DesignOptions | None = None,
     is_removal: bool = False,
+    budget_tier: str | None = None,
 ) -> BuiltPrompt:
-    clean_instr = sanitize_user_text(instruction)[:300]
+    clean_instr = sanitize_user_text(instruction)[:1200]
     applied: list[str] = []
     dropped: list[str] = []
+
+    is_full_layout = bool(
+        (opts and opts.change_level == "full")
+        or (clean_instr and any(kw in clean_instr.lower() for kw in _FULL_LAYOUT_KEYWORDS))
+    )
 
     if is_removal and clean_instr:
         body = (
@@ -227,10 +239,17 @@ def build_refine_prompt(
             "Keep everything else in the room, including walls, windows, lighting, and other furniture, unchanged."
         )
         applied.append("Removal edit")
+    elif clean_instr and is_full_layout:
+        body = (
+            f'Edit this room photo: "{clean_instr}". '
+            "Preserve the room's walls, windows, doors, ceiling, and camera perspective, "
+            "while freely rearranging and updating furniture and decor as requested."
+        )
+        applied.append("Full layout edit")
     elif clean_instr:
         body = (
-            f'Edit this room photo with one change: "{clean_instr}". '
-            "Keep all other furniture, walls, windows, lighting direction, and camera angle exactly as they are."
+            f'Edit this room photo: "{clean_instr}". '
+            "Keep all other furniture, walls, windows, lighting direction, and camera angle unchanged."
         )
         applied.append("Text edit")
     else:
@@ -238,6 +257,18 @@ def build_refine_prompt(
 
     if opts:
         extras = []
+        if opts.must_have:
+            extras.append(f"Must include: {', '.join(opts.must_have)}.")
+            applied.append(f"Must have: {', '.join(opts.must_have)}")
+        if opts.avoid:
+            extras.append(f"Avoid: {', '.join(opts.avoid)}.")
+            applied.append(f"Avoid: {', '.join(opts.avoid)}")
+        if opts.colors:
+            extras.append(f"Color preference: {', '.join(opts.colors)}.")
+            applied.append(f"Colors: {', '.join(opts.colors)}")
+        if budget_tier:
+            extras.append(f"Budget tier: {budget_tier}.")
+            applied.append(f"Budget: {budget_tier}")
         if opts.wall_color:
             extras.append(f'Paint the walls "{opts.wall_color}".')
             applied.append(f"Walls: {opts.wall_color}")
@@ -251,8 +282,14 @@ def build_refine_prompt(
             applied.append("Notes")
         if extras:
             body = f"{body}\n{' '.join(extras)}"
+    elif budget_tier:
+        body = f"{body}\nBudget tier: {budget_tier}."
+        applied.append(f"Budget: {budget_tier}")
 
-    body += "\nLooks like a normal phone photo. Do not change any other elements of the image."
+    if is_full_layout:
+        body += "\nLooks like a normal phone photo. Preserve room architecture, windows, and camera perspective."
+    else:
+        body += "\nLooks like a normal phone photo. Do not change any other elements of the image."
     return BuiltPrompt(
         text=body,
         applied=applied,

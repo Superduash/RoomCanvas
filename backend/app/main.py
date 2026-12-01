@@ -18,7 +18,7 @@ from app.config import settings
 from app.database.session import engine, Base
 import app.database.models  # Ensure models are loaded before create_all
 from app.auth.firebase_admin_init import init_firebase_admin
-from app.routers import health, analyze, generate, refine, history, styles, providers, config, auth, measure, user_keys, usage, projects, me
+from app.routers import health, analyze, generate, refine, history, styles, providers, config, auth, measure, user_keys, usage, projects, me, chat
 from app.utils.exceptions import InteriorAIError
 
 logger = logging_config.logger
@@ -353,6 +353,7 @@ app.include_router(usage.router,    prefix="/api")
 app.include_router(projects.router, prefix="/api")
 app.include_router(projects.shared_router, prefix="/api")
 app.include_router(me.router,       prefix="/api")
+app.include_router(chat.router,     prefix="/api")
 
 
 # ── Global Exception Handlers ─────────────────────────────────────────────────

@@ -26,14 +26,56 @@ export function useStyles() {
   });
 }
 
+export interface UserStats {
+  total_projects: number;
+  total_refinements: number;
+  favorite_designs: number;
+  total_designs: number;
+  favorite_style: string | null;
+  member_since: string | null;
+}
+
 export function useUserStats(enabled = true) {
   const isGenerating = useUIStore(s => s.isGenerating);
   return useQuery({
     queryKey: ['user_stats'],
-    queryFn: () => api.get<{ total_designs: number; favorite_style: string | null; member_since: string }>('/auth/me/stats'),
+    queryFn: () => api.get<UserStats>('/auth/me/stats'),
     staleTime: 60000,
     enabled,
     refetchOnWindowFocus: !isGenerating,
+  });
+}
+
+export interface UserPreferences {
+  moods: string[];
+  colors: string[];
+  avoid: string[];
+  household: string[];
+  currency: 'INR' | 'USD' | 'EUR' | 'GBP' | string;
+  units: 'imperial' | 'metric';
+  change_level: 'light' | 'balanced' | 'full';
+  default_budget: 'Budget' | 'Mid' | 'Premium';
+  default_lighting: 'Warm' | 'Cool' | 'Natural';
+}
+
+export function useUserPreferences(enabled = true) {
+  return useQuery({
+    queryKey: ['user_preferences'],
+    queryFn: () => api.get<UserPreferences>('/me/preferences'),
+    staleTime: 60000,
+    enabled,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useUpdateUserPreferences() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: Partial<UserPreferences>) =>
+      api.put<UserPreferences>('/me/preferences', payload),
+    onSuccess: (data) => {
+      qc.setQueryData(['user_preferences'], data);
+    },
   });
 }
 
@@ -275,6 +317,21 @@ export function useDuplicateProject() {
     onError: (err) => {
       const detail = err instanceof ApiError ? err.message : 'Unknown error';
       logger.error(`[useDuplicateProject] Failed: ${detail}`, err);
+    },
+  });
+}
+
+export function useCreatePersonalProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ image, name }: { image: File; name: string }) => {
+      const formData = new FormData();
+      formData.append('image', image);
+      formData.append('name', name);
+      return api.postForm<GenerationOut & { project_id?: number }>('/projects/personal', formData, 60000);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['history'], exact: false });
     },
   });
 }

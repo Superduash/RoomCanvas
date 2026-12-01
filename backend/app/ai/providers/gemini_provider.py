@@ -262,3 +262,54 @@ class GeminiProvider(AnalysisProvider, GenerationProvider):
             schema=ANALYSIS_RESPONSE_SCHEMA,
             timeout_seconds=30,
         )
+
+    async def generate_chat_reply(
+        self,
+        system_prompt: str,
+        messages: list[dict],
+        image_bytes: bytes | None = None,
+        mime_type: str = "image/jpeg",
+        timeout_seconds: int = 20,
+    ) -> str:
+        models = self._candidate_models("text")
+        last_err: ProviderAppError | None = None
+
+        transcript_lines = []
+        for m in messages[-8:]:
+            role = "User" if m.get("role") == "user" else "Assistant"
+            transcript_lines.append(f"{role}: {str(m.get('content') or '').strip()}")
+        prompt_text = f"{system_prompt}\n\nConversation:\n" + "\n".join(transcript_lines) + "\nAssistant:"
+
+        for model_id in models:
+            for attempt in range(1, 3):
+                try:
+                    contents: list = []
+                    if image_bytes is not None:
+                        contents.append(types.Part.from_bytes(data=image_bytes, mime_type=mime_type))
+                    contents.append(prompt_text)
+
+                    cfg = types.GenerateContentConfig(temperature=0.3, max_output_tokens=512)
+                    resp = await asyncio.wait_for(
+                        self.client.aio.models.generate_content(
+                            model=model_id,
+                            contents=contents,
+                            config=cfg,
+                        ),
+                        timeout=timeout_seconds,
+                    )
+                    text = (getattr(resp, "text", None) or "").strip()
+                    if not text:
+                        raise ValueError("Empty response from Gemini")
+                    return text
+                except Exception as exc:
+                    mapped = map_provider_error(exc, "gemini", model_id, "text")
+                    last_err = mapped
+                    if mapped.code == "MODEL_UNAVAILABLE":
+                        _mark_model_bad(model_id)
+                        break
+                    if not mapped.can_retry and not isinstance(exc, ValueError):
+                        raise mapped
+                    if attempt < 2:
+                        await asyncio.sleep(0.8)
+
+        raise last_err or ProviderAppError("UNKNOWN", "Could not generate reply.", True, "Exhausted chat models", 500)

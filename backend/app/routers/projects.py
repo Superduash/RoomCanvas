@@ -6,10 +6,11 @@ import logging
 import secrets
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form
 from pydantic import BaseModel
 from sqlalchemy import desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+import hashlib
 
 from app.ai.prompts.style_hints import STYLES
 from app.auth.dependencies import get_current_user
@@ -22,6 +23,7 @@ from app.repositories.generation_repository import GenerationRepository
 from app.schemas.generation import GenerationOut
 from app.schemas.project import ProjectOut
 from app.services.storage_service import StorageService
+from app.utils.image_utils import validate_image_file, clean_upload_image
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +35,55 @@ class ProjectPatchRequest(BaseModel):
     title: str | None = None
     favorite: bool | None = None
     notes: str | None = None
+
+
+@router.post("/personal", response_model=GenerationOut, status_code=201)
+async def create_personal_project(
+    image: UploadFile = File(...),
+    name: str = Form("My Room"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Upload a user's own room photo to create a personal room workspace in their Library."""
+    validate_image_file(image)
+    raw_bytes = await image.read()
+    max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+    if len(raw_bytes) > max_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Image exceeds {settings.MAX_UPLOAD_SIZE_MB}MB limit.",
+        )
+
+    cleaned_bytes, orig_w, orig_h, clean_w, clean_h = clean_upload_image(raw_bytes)
+    image_hash = hashlib.sha256(cleaned_bytes).hexdigest()
+    storage_key = await StorageService.save_upload_bytes(cleaned_bytes, ext="jpg")
+
+    clean_name = (name or "").strip()[:80] or "My Room"
+    repo = GenerationRepository(db, user_id=current_user.id)
+    gen = await repo.create_generation({
+        "user_id": current_user.id,
+        "title": clean_name,
+        "room_type_detected": clean_name,
+        "original_image_path": storage_key,
+        "original_width": clean_w,
+        "original_height": clean_h,
+        "image_hash": image_hash,
+        "style": "personal",
+        "redesign_prompt": "",
+        "prompt_version": "personal-v1",
+        "provider": "personal",
+        "provider_version": "v1",
+        "model_used": "personal",
+        "model_version": "v1",
+        "status": "personal",
+        "stage": "personal",
+        "processing_time_sec": 0.0,
+    })
+    gen.root_id = gen.id
+    await db.commit()
+    await db.refresh(gen)
+    invalidate_history_cache(current_user.id)
+    return gen
 
 
 @router.get("")

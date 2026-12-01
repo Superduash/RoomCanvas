@@ -106,3 +106,32 @@ async def cached_json_async(key: str, ttl_seconds: int, compute_fn):
                 _in_memory_cache[key] = {"data": value, "ts": time.monotonic()}
                 
         return value
+
+
+async def get_json_async(key: str):
+    """Read-only async cache lookup with safe fallback."""
+    if async_redis:
+        try:
+            cached = await asyncio.wait_for(async_redis.get(key), timeout=2.0)
+            if cached:
+                return json.loads(cached) if isinstance(cached, str) else cached
+        except Exception as e:
+            logger.warning(f"Redis get failed for {key}: {e}")
+        return None
+    with _in_memory_lock:
+        slot = _in_memory_cache.get(key)
+        if slot and (time.monotonic() - slot["ts"]) < slot.get("ttl", 7200):
+            return slot["data"]
+    return None
+
+
+async def set_json_async(key: str, value, ttl_seconds: int = 7200) -> None:
+    """Safe async cache write."""
+    if async_redis:
+        try:
+            await asyncio.wait_for(async_redis.set(key, json.dumps(value), ex=ttl_seconds), timeout=2.0)
+        except Exception as e:
+            logger.warning(f"Redis set failed for {key}: {e}")
+    else:
+        with _in_memory_lock:
+            _in_memory_cache[key] = {"data": value, "ts": time.monotonic(), "ttl": ttl_seconds}

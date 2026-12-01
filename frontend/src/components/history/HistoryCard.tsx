@@ -29,7 +29,8 @@ export const HistoryCard = memo(function HistoryCard({
 }: HistoryCardProps) {
   const navigate = useNavigate();
   const projectTitle = displayTitle || p.room_type_detected || 'Untitled Design';
-  const designType = formatStyleName(p.style);
+  const isPersonal = p.latest_generation.status === 'personal';
+  const designType = isPersonal ? 'Personal design · Uploaded' : formatStyleName(p.style);
 
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);

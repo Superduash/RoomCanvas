@@ -8,6 +8,7 @@ async def test_refine_design_workflow(client, db):
     # 1. Create a completed base generation with a mock variation image
     repo = GenerationRepository(db)
     gen = await repo.create_generation({
+        "user_id": 1,
         "original_image_path": "uploads/base.jpg",
         "style": "modern",
         "redesign_prompt": "Redesign room",

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Dropzone } from '../components/upload/Dropzone';
 import { AdvancedOptions } from '../components/upload/AdvancedOptions';
@@ -162,9 +162,17 @@ export function UploadPage() {
                       setSelectedStyle(style.id);
                     }
                   }}
-                  className="p-5 sm:p-6 flex flex-col gap-3 sm:gap-4 h-full group active:scale-[0.98] transition-transform touch-manipulation"
+                  className="p-4 sm:p-5 flex flex-col gap-3 h-full group active:scale-[0.98] transition-transform touch-manipulation"
                 >
-                  <div className="flex items-start justify-between gap-4 w-full">
+                  <div className="w-full aspect-video rounded-xl overflow-hidden bg-surface-alt border border-border/60">
+                    <img
+                      src={`/styles/${style.id}.jpg`}
+                      alt={titleCase(style.id)}
+                      className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+                      loading="lazy"
+                    />
+                  </div>
+                  <div className="flex items-start justify-between gap-3 w-full">
                     <h3 className="text-base sm:text-lg font-semibold text-text-primary leading-snug break-words">
                       {titleCase(style.id)}
                     </h3>
@@ -177,6 +185,15 @@ export function UploadPage() {
                     <p className="text-sm text-text-secondary leading-relaxed">
                       {style.furniture.slice(0, 2).join(', ')}.
                     </p>
+                  </div>
+                  <div className="pt-1 flex justify-end">
+                    <Link
+                      to={`/styles/${style.id}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="text-xs font-medium text-accent hover:text-accent-hover transition-colors"
+                    >
+                      View style details →
+                    </Link>
                   </div>
                 </Card>
               ))}

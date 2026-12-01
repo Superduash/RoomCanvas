@@ -228,19 +228,43 @@ async def suggest_usernames(display_name: str, db: AsyncSession = Depends(get_db
 
 @router.get("/me/stats")
 async def get_user_stats(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    total = await db.scalar(
-        select(func.count(Generation.id)).where(Generation.user_id == user.id, Generation.status == 'completed')
+    total_projects = await db.scalar(
+        select(func.count(Generation.id)).where(
+            Generation.user_id == user.id,
+            Generation.parent_generation_id.is_(None),
+            Generation.status == "completed",
+        )
+    )
+    total_refinements = await db.scalar(
+        select(func.count(Generation.id)).where(
+            Generation.user_id == user.id,
+            Generation.parent_generation_id.isnot(None),
+            Generation.status == "completed",
+        )
+    )
+    favorite_designs = await db.scalar(
+        select(func.count(Generation.id)).where(
+            Generation.user_id == user.id,
+            Generation.favorite.is_(True),
+        )
     )
     style_row = await db.execute(
-        select(Generation.style, func.count(Generation.style).label('cnt'))
-        .where(Generation.user_id == user.id)
+        select(Generation.style, func.count(Generation.style).label("cnt"))
+        .where(
+            Generation.user_id == user.id,
+            Generation.parent_generation_id.is_(None),
+            Generation.status == "completed",
+        )
         .group_by(Generation.style)
         .order_by(func.count(Generation.style).desc())
         .limit(1)
     )
     top_style = style_row.first()
     return {
-        "total_designs": total or 0,
+        "total_projects": total_projects or 0,
+        "total_refinements": total_refinements or 0,
+        "favorite_designs": favorite_designs or 0,
+        "total_designs": total_projects or 0,
         "favorite_style": top_style[0] if top_style else None,
         "member_since": user.created_at.isoformat() if user.created_at else None,
     }

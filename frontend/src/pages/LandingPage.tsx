@@ -104,6 +104,7 @@ export function LandingPage() {
              <CompareSlider
                 beforeSrc="/originalroom.png"
                 afterSrc="/redesignedroom.png"
+                animateOnCached
                 className="rounded-xl sm:rounded-2xl shadow-2xl border border-border"
              />
           </motion.div>

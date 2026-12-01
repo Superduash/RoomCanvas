@@ -90,7 +90,7 @@ class GenerationRepository:
             descendants = await self._get_all_descendants(root.id)
             all_gens = [root] + descendants
             
-            completed_gens = [g for g in all_gens if g.status == "completed"]
+            completed_gens = [g for g in all_gens if g.status in ("completed", "personal")]
             
             if not completed_gens:
                 continue

@@ -12,7 +12,10 @@ from app.auth.dependencies import get_current_user
 from app.database.models import User
 import asyncio
 import logging
-import resource
+try:
+    import resource
+except ImportError:
+    resource = None  # type: ignore[assignment]
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/analyze", tags=["Analysis"])

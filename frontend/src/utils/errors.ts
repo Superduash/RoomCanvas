@@ -11,17 +11,20 @@ export function getFriendlyApiError(err: any, defaultMessage: string = 'An unexp
     return 'Service unavailable. Please try again later.';
   }
   if (status === 401) {
-    if (detail.includes('expired')) return 'Session expired. Please sign in again.';
-    if (detail.includes('invalid')) return 'Invalid session token. Please sign in again.';
+    if (detail && !detail.startsWith('Request failed')) return detail;
     return 'Unauthorized. Please sign in again.';
   }
-  
+
   if (status === 500) {
+    if (detail && !detail.startsWith('Request failed') && !detail.toLowerCase().includes('traceback')) {
+      return detail;
+    }
     return 'An internal server error occurred. We are looking into it.';
   }
-  
+
   if (status === 429) {
-      return 'You are doing that too fast. Please slow down.';
+    if (detail && !detail.startsWith('Request failed')) return detail;
+    return 'You are doing that too fast. Please slow down.';
   }
 
   // If the backend actually returned a friendly string in `detail`, we can use it.

@@ -10,6 +10,7 @@ interface CompareSliderProps {
   afterLabel?: string;
   fillParent?: boolean;
   objectFit?: 'cover' | 'contain';
+  animateOnCached?: boolean;
   className?: string;
 }
 
@@ -20,6 +21,7 @@ export function CompareSlider({
   afterLabel = 'After',
   fillParent = false,
   objectFit = 'contain',
+  animateOnCached = false,
   className,
 }: CompareSliderProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -254,19 +256,21 @@ export function CompareSlider({
     setIsRevealing(false);
     hasPlayedReveal.current = false;
 
-    // If browser already has this image cached, skip the loading state entirely
-    // and go straight to 50% — no re-animation for already-seen images
+    // If browser already has this image cached, skip the loading state
+    // and go straight to 50% — unless animateOnCached is enabled (e.g. LandingPage)
     const img = afterImgRef.current;
     if (img?.complete && img.naturalWidth && img.naturalHeight) {
       setNaturalRatio(img.naturalWidth / img.naturalHeight);
-      updateDOM(50);
-      setPercent(50);
-      hasPlayedReveal.current = true; // mark played so the afterLoaded effect won't re-animate
+      if (!animateOnCached) {
+        updateDOM(50);
+        setPercent(50);
+        hasPlayedReveal.current = true; // mark played so the afterLoaded effect won't re-animate
+      }
       setAfterLoaded(true);
     } else {
       setAfterLoaded(false);
     }
-  }, [afterSrc, updateDOM]);
+  }, [afterSrc, updateDOM, animateOnCached]);
 
   const imgFitClass = objectFit === 'cover' ? 'object-cover' : 'object-contain';
 

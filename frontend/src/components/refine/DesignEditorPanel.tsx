@@ -11,7 +11,7 @@ import type { CustomizationOptions } from '../../api/types';
 import { useUIStore } from '../../store/uiStore';
 import { toast } from '../../lib/toast';
 import { getFriendlyApiError } from '../../utils/errors';
-import { useActiveProvider, useActiveTextProvider } from '../../api/queries';
+import { useActiveProvider } from '../../api/queries';
 import { ProviderWarning } from '../common/ProviderWarning';
 
 const SUGGESTION_CHIPS = [
@@ -44,15 +44,12 @@ export function DesignEditorPanel({ generationId, projectId, disabled, defaultDi
   const refine = useRefineDesign();
   const generate = useGenerateDesign();
   const { data: activeImageProvider, isLoading: imageProviderLoading } = useActiveProvider();
-  const { data: activeTextProvider, isLoading: textProviderLoading } = useActiveTextProvider();
   
   const hasImageProvider = activeImageProvider?.is_available ?? false;
-  const hasTextProvider = activeTextProvider?.is_available ?? false;
-  const hasAllProviders = hasImageProvider && hasTextProvider;
-  const providersLoading = imageProviderLoading || textProviderLoading;
+  const providersLoading = imageProviderLoading;
   
   const isPending = refine.isPending || generate.isPending;
-  const isDisabled = disabled || (!hasAllProviders && !providersLoading);
+  const isDisabled = disabled || (!hasImageProvider && !providersLoading);
 
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [chipConfirm, setChipConfirm] = useState<string | null>(null);
@@ -115,8 +112,8 @@ export function DesignEditorPanel({ generationId, projectId, disabled, defaultDi
         return;
     }
 
-    if (!hasAllProviders) {
-      setError("Please configure both text and image providers in Settings first.");
+    if (!hasImageProvider) {
+      setError("Please configure an image provider in Settings first.");
       return;
     }
 
@@ -160,23 +157,29 @@ export function DesignEditorPanel({ generationId, projectId, disabled, defaultDi
             : 'Keep the room structure, but change the details. Use text instructions or select options.'}
         </p>
         <div className="pt-2">
-          {!providersLoading && !hasAllProviders && (
+          {!providersLoading && !hasImageProvider && (
             <ProviderWarning className="mb-3" />
           )}
         </div>
       </div>
 
       <div className="space-y-3">
-        <Textarea
-          id="refinement-instruction"
-          placeholder="e.g. Sage green walls, remove laptop"
-          value={refinementDraft}
-          onChange={(e) => setRefinementDraft(e.target.value)}
-          className="min-h-[100px] w-full text-sm resize-none"
-          disabled={isDisabled}
-          aria-label="Refinement instruction"
-          error={error ?? undefined}
-        />
+        <div className="space-y-1">
+          <Textarea
+            id="refinement-instruction"
+            placeholder="e.g. Sage green walls, remove laptop"
+            value={refinementDraft}
+            maxLength={1200}
+            onChange={(e) => setRefinementDraft(e.target.value.slice(0, 1200))}
+            className="min-h-[100px] w-full text-sm resize-none"
+            disabled={isDisabled}
+            aria-label="Refinement instruction"
+            error={error ?? undefined}
+          />
+          <div className="flex justify-end">
+            <span className="text-[11px] text-text-tertiary">{refinementDraft.length}/1200</span>
+          </div>
+        </div>
 
         <div className="flex flex-wrap gap-2" role="list" aria-label="Refinement suggestions">
           {SUGGESTION_CHIPS.map((chip) => (
@@ -361,9 +364,9 @@ export function DesignEditorPanel({ generationId, projectId, disabled, defaultDi
         >
           {isPending ? 'Applying Changes...' : 'Apply Changes'}
         </Button>
-        {!providersLoading && hasAllProviders && !disabled && (
+        {!providersLoading && hasImageProvider && !disabled && (
           <p className="text-xs text-text-tertiary text-center font-medium">
-            Using: {activeTextProvider?.provider_name} & {activeImageProvider?.provider_name}
+            Using: {activeImageProvider?.provider_name}
           </p>
         )}
       </div>

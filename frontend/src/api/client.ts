@@ -36,22 +36,32 @@ async function handleResponse<T>(res: Response, method: string, path: string, st
   }
 
   if (!res.ok) {
-    let detail = `Request failed with status ${res.status}`;
+    let backendMsg: string | null = null;
     try {
       const body = await res.json();
-      if (body?.detail) detail = body.detail;
+      if (typeof body?.detail === 'string' && body.detail.trim()) {
+        backendMsg = body.detail.trim();
+      } else if (Array.isArray(body?.detail) && body.detail.length > 0) {
+        backendMsg = body.detail.map((d: any) => d?.msg).filter(Boolean).join('; ') || null;
+      } else if (typeof body?.message === 'string' && body.message.trim()) {
+        backendMsg = body.message.trim();
+      } else if (typeof body?.error === 'string' && body.error.trim()) {
+        backendMsg = body.error.trim();
+      }
     } catch {
       /* body wasn't JSON — keep default message */
     }
-    if (res.status === 401) {
-      detail = 'Your session expired \u2014 please sign in again.';
-      if (import.meta.env.DEV) logger.info(`API Error on ${method} ${path}: ${detail}`);
-    } else if (res.status === 429) {
-      detail = 'You\'ve hit the hourly limit \u2014 try again in a few minutes.';
-      if (import.meta.env.DEV) logger.warn(`API Error on ${method} ${path}: ${detail}`);
-    } else {
-      // Let the caller handle UI rendering. Only log to console in dev mode to keep prod clean.
-      if (import.meta.env.DEV) logger.warn(`API Error on ${method} ${path}: ${detail}`);
+
+    let detail = backendMsg || `Request failed with status ${res.status}`;
+    if (res.status === 401 && !backendMsg) {
+      detail = 'Your session expired — please sign in again.';
+    } else if (res.status === 429 && !backendMsg) {
+      detail = 'You\'ve hit the rate limit — try again in a few minutes.';
+    }
+
+    if (import.meta.env.DEV) {
+      if (res.status === 401) logger.info(`API Error on ${method} ${path}: ${detail}`);
+      else logger.warn(`API Error on ${method} ${path}: ${detail}`);
     }
 
     throw new ApiError(detail, res.status);

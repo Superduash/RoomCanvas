@@ -13,7 +13,7 @@ STYLES = {
         ],
         "materials": ["matte painted wood", "linen upholstery", "brushed metal", "smooth stone"],
         "rooms": {
-            "_default": ["low-profile seating", "simple wood or stone table", "concealed storage unit", "warm recessed or floor lamp"],
+            "_default": ["low-profile neutral seating", "simple wood or stone table", "concealed storage unit", "warm recessed or floor lamp"],
             "living_room": ["low-profile fabric sofa", "round stone coffee table", "flat-front TV console", "plain woven wool rug"],
             "bedroom": ["low platform bed", "plain oak bedside tables", "crisp linen bedding", "simple warm bedside lamps"],
             "dining_room": ["clean-lined oak dining table", "matte black or wood dining chairs", "simple dome pendant light"],
@@ -35,7 +35,7 @@ STYLES = {
         ],
         "materials": ["pale ash or oak", "woven wool", "washed linen", "matte ceramic"],
         "rooms": {
-            "_default": ["pale oak furniture", "cream wool lounge chair", "cotton rug", "opal glass pendant light"],
+            "_default": ["pale oak furniture", "cream upholstered lounge chair", "cotton rug", "opal glass pendant light"],
             "living_room": ["light grey linen sofa", "pale oak coffee table", "cream bouclé armchair", "soft wool rug"],
             "bedroom": ["pale oak bed frame", "white washed-linen bedding", "knitted throw blanket", "paper or glass bedside lamp"],
             "dining_room": ["pale oak dining table", "wishbone wood chairs", "matte white pendant light", "ceramic tableware"],
@@ -57,7 +57,7 @@ STYLES = {
         ],
         "materials": ["worn leather", "reclaimed timber", "blackened steel", "heavy canvas"],
         "rooms": {
-            "_default": ["cognac leather seating", "reclaimed wood and steel table", "black steel shelving", "warm metal floor lamp"],
+            "_default": ["cognac leather seating", "reclaimed wood and black steel table", "black steel shelving", "warm metal floor lamp"],
             "living_room": ["cognac leather sofa", "reclaimed wood coffee table with steel legs", "open black metal bookcase", "charcoal flat-weave rug"],
             "bedroom": ["black metal frame bed", "wood and iron nightstands", "charcoal cotton bedding", "warm brass wall sconces"],
             "dining_room": ["solid wood dining table with steel legs", "leather and metal dining chairs", "matte black pendant lights"],
@@ -101,7 +101,7 @@ STYLES = {
         ],
         "materials": ["soft velvet", "honed marble", "walnut veneer", "brushed brass"],
         "rooms": {
-            "_default": ["curved upholstered seating", "stone-top table", "brushed brass lighting", "plush neutral rug"],
+            "_default": ["curved upholstered seating", "sculptural stone-top table", "brushed brass lighting", "plush neutral rug"],
             "living_room": ["curved cream or emerald sofa", "honed marble coffee table", "walnut media credenza", "brass floor lamp"],
             "bedroom": ["upholstered headboard bed", "walnut and brass nightstands", "layered crisp hotel bedding", "warm glass bedside lamps"],
             "dining_room": ["honed stone dining table", "velvet upholstered dining chairs", "sculptural brass chandelier"],
@@ -123,7 +123,7 @@ STYLES = {
         ],
         "materials": ["oiled teak wood", "handloom cotton", "cane webbing", "antique brass"],
         "rooms": {
-            "_default": ["teak wood seating", "brass-accent table", "cotton block-print cushions", "warm cane lamp"],
+            "_default": ["teak wood seating", "brass-accented coffee table", "cotton block-print cushions", "warm cane lamp"],
             "living_room": ["teak and cane sofa", "wooden coffee table with brass inlay", "handwoven dhurrie rug", "block-print cushions"],
             "bedroom": ["teak wood bed with cane headboard", "ivory cotton bedding with indigo throw", "teak bedside tables", "brass bedside lamps"],
             "dining_room": ["solid teak dining table", "teak and cane dining chairs", "warm brass pendant light"],
@@ -145,7 +145,7 @@ STYLES = {
         ],
         "materials": ["matte oak", "paper lantern", "raw linen", "textured stoneware"],
         "rooms": {
-            "_default": ["low wood furniture", "rice-paper lamp", "natural linen fabrics", "simple ceramic vessel"],
+            "_default": ["low-profile natural wood furniture", "rice-paper floor lamp", "natural linen fabrics", "simple ceramic vessel"],
             "living_room": ["low linen sofa", "low dark oak coffee table", "rice-paper floor lamp", "textured wool rug"],
             "bedroom": ["low platform wood bed", "oatmeal linen bedding", "minimal wood nightstand", "warm paper table lamp"],
             "dining_room": ["matte oak dining table", "low-back wood chairs", "oversized paper pendant light"],
@@ -167,7 +167,7 @@ STYLES = {
         ],
         "materials": ["limewash tones", "terracotta clay", "natural linen", "weathered oak"],
         "rooms": {
-            "_default": ["linen upholstered seating", "weathered wood table", "terracotta planters", "ceramic accents"],
+            "_default": ["linen-upholstered seating", "weathered wood table", "terracotta planters", "ceramic accents"],
             "living_room": ["relaxed ivory linen sofa", "weathered wood coffee table", "terracotta floor planter with olive tree", "woven jute rug"],
             "bedroom": ["whitewashed wood bed", "crisp linen duvet with terracotta throw", "woven pendant light", "ceramic bedside lamps"],
             "dining_room": ["rustic oak dining table", "linen slipcovered chairs", "terracotta centerpiece", "wrought-iron or woven pendant"],
@@ -189,7 +189,7 @@ STYLES = {
         ],
         "materials": ["carved rosewood or teak", "silk and cotton brocade", "hammered brass", "hand-knotted carpet"],
         "rooms": {
-            "_default": ["carved wooden seating", "rich jewel-toned cushions", "brass table lamp", "traditional patterned carpet"],
+            "_default": ["intricately carved wooden seating", "rich jewel-toned cushions", "brass table lamp", "traditional patterned carpet"],
             "living_room": ["carved teak sofa with maroon upholstery", "carved wood coffee table", "traditional patterned carpet", "brass floor lamp"],
             "bedroom": ["carved four-poster or panelled wood bed", "cream and gold silk-cotton bedding", "carved bedside tables", "brass lamps"],
             "dining_room": ["carved solid wood dining table", "upholstered wood dining chairs", "brass chandelier"],
@@ -211,7 +211,7 @@ STYLES = {
         ],
         "materials": ["bleached oak", "cotton slipcover", "woven seagrass", "rattan"],
         "rooms": {
-            "_default": ["slipcovered seating", "driftwood-tone table", "woven rattan chair", "seagrass rug"],
+            "_default": ["light slipcovered seating", "driftwood-tone coffee table", "woven rattan chair", "seagrass rug"],
             "living_room": ["white cotton slipcovered sofa", "driftwood coffee table", "woven rattan armchair", "seagrass rug"],
             "bedroom": ["white or light wood bed", "soft blue and white striped cotton bedding", "rattan nightstands", "ceramic table lamps"],
             "dining_room": ["light driftwood dining table", "woven rattan dining chairs", "woven basket pendant light"],

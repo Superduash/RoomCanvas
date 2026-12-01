@@ -166,8 +166,13 @@ def clear_caches_between_tests(monkeypatch):
     import app.cache.redis_cache as redis_cache_mod
     monkeypatch.setattr(cache_pkg, "redis", None)
     monkeypatch.setattr(redis_cache_mod, "redis", None)
+    monkeypatch.setattr(redis_cache_mod, "async_redis", None)
     cache_pkg._history_cache.clear()
-    cache_pkg._gen_cache.clear()
+    redis_cache_mod._in_memory_cache.clear()
+    if hasattr(cache_pkg, "_gen_cache"):
+        cache_pkg._gen_cache.clear()
     yield
     cache_pkg._history_cache.clear()
-    cache_pkg._gen_cache.clear()
+    redis_cache_mod._in_memory_cache.clear()
+    if hasattr(cache_pkg, "_gen_cache"):
+        cache_pkg._gen_cache.clear()

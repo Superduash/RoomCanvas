@@ -40,7 +40,11 @@ Design it with the following style hint in mind: {style_hint}
 
 Follow the requested JSON schema strictly. Ensure your redesign prompt describes exactly what to change in the image, replacing clutter with clean, styled furniture.
 
-For each object, classify "purchase_status": use "keep_existing" for items already visible that the redesign keeps, "new_purchase" for anything the user needs to buy, and "optional_upgrade" for nice-to-have additions. Give price_min and price_max as plain numbers in USD.
+For each object, evaluate "purchase_status" RELATIVE to the requested style ({style_hint}):
+- Use "keep_existing" ONLY if the visible item already fits the requested style well.
+- Use "new_purchase" for furniture or decor that should be added or replaced to achieve the requested style, and provide realistic non-zero price_min and price_max numbers in USD.
+- Use "optional_upgrade" for nice-to-have swaps or enhancements, with realistic non-zero price_min and price_max numbers in USD.
+Always include at least the key new or replaced items needed for the target style with realistic USD price ranges (plain numbers, never 0 for purchases/upgrades).
 """
 
 def sanitize_prompt(text: str) -> str:
@@ -55,7 +59,8 @@ def estimate_tokens(text: str) -> int:
 def get_analysis_prompt(style_id: str) -> str:
     style_info = STYLE_TEMPLATES.get(style_id)
     if style_info:
-        style_hint = f"Style: {style_id}. Focus on: {', '.join(style_info['furniture'])}. Colors: {', '.join(style_info['palette'])}."
+        palette_names = [p["name"] if isinstance(p, dict) else str(p) for p in style_info.get("palette", [])]
+        style_hint = f"Style: {style_id}. Focus on: {', '.join(style_info['furniture'])}. Colors: {', '.join(palette_names)}."
     else:
         style_hint = style_id
 

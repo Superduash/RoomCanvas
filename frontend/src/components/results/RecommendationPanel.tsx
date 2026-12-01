@@ -55,7 +55,7 @@ export function FurnitureList({ items }: FurnitureListProps) {
                 )}
               </div>
               <p className="text-xs text-text-secondary leading-relaxed">{item.description}</p>
-              {item.dimensions && (
+              {item.dimensions && item.dimensions.trim().toLowerCase() !== 'n/a' && (
                 <p className="text-[11px] text-text-tertiary mt-1 font-mono tracking-wide">{item.dimensions}</p>
               )}
             </div>
@@ -77,6 +77,7 @@ interface DimensionCardProps {
   width: number;
   length: number;
   confidence: 'low' | 'medium' | 'high';
+  units?: 'metric' | 'imperial';
   onMeasureClick?: () => void;
 }
 
@@ -86,7 +87,16 @@ const confidenceVariant = {
   high: 'success',
 } as const;
 
-export function DimensionCard({ width, length, confidence, onMeasureClick }: DimensionCardProps) {
+export function DimensionCard({ width, length, confidence, units = 'imperial', onMeasureClick }: DimensionCardProps) {
+  if (!width || !length || width <= 0 || length <= 0 || !Number.isFinite(width) || !Number.isFinite(length)) {
+    return null;
+  }
+
+  const isMetric = units === 'metric';
+  const displayW = isMetric ? Number((width * 0.3048).toFixed(1)) : width;
+  const displayL = isMetric ? Number((length * 0.3048).toFixed(1)) : length;
+  const unitSymbol = isMetric ? 'm' : '′';
+
   return (
     <div className="rounded-xl border border-border bg-surface p-5 shadow-sm flex flex-col sm:flex-row gap-5 items-center justify-between">
       <div className="flex-1 w-full">
@@ -99,16 +109,18 @@ export function DimensionCard({ width, length, confidence, onMeasureClick }: Dim
         <div className="flex items-end justify-between">
           <div className="flex items-baseline gap-1">
             <span className="text-3xl font-semibold tracking-tight text-text-primary">
-              {width}′
+              {displayW}{unitSymbol}
             </span>
             <span className="text-xl text-text-tertiary px-1 font-light">×</span>
             <span className="text-3xl font-semibold tracking-tight text-text-primary">
-              {length}′
+              {displayL}{unitSymbol}
             </span>
           </div>
-          <Badge variant={confidenceVariant[confidence]} className="mb-1 hidden sm:inline-flex" dot>
-            {confidence} accuracy
-          </Badge>
+          {confidence && (
+            <Badge variant={confidenceVariant[confidence] || 'info'} className="mb-1 hidden sm:inline-flex" dot>
+              {confidence} accuracy
+            </Badge>
+          )}
         </div>
         {onMeasureClick && (
           <button
@@ -124,8 +136,8 @@ export function DimensionCard({ width, length, confidence, onMeasureClick }: Dim
       <div className="flex-shrink-0 relative w-32 h-24 bg-surface-alt border border-border-strong rounded-lg flex items-center justify-center">
         <svg width="80%" height="80%" viewBox="0 0 100 80" className="opacity-60 text-text-tertiary" preserveAspectRatio="xMidYMid meet">
           <rect x="10" y="10" width="80" height="60" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="4 2" />
-          <text x="50" y="7" fontSize="10" fill="currentColor" textAnchor="middle" fontWeight="bold">{width}′</text>
-          <text x="5" y="40" fontSize="10" fill="currentColor" textAnchor="middle" transform="rotate(-90 5,40)" fontWeight="bold">{length}′</text>
+          <text x="50" y="7" fontSize="10" fill="currentColor" textAnchor="middle" fontWeight="bold">{displayW}{unitSymbol}</text>
+          <text x="5" y="40" fontSize="10" fill="currentColor" textAnchor="middle" transform="rotate(-90 5,40)" fontWeight="bold">{displayL}{unitSymbol}</text>
         </svg>
       </div>
     </div>
@@ -200,6 +212,7 @@ export function BudgetCard({ summary, items, fallbackEstimate }: BudgetCardProps
   const existingItems = items.filter(i => i.purchase_status === 'keep_existing');
 
   if (!summary) {
+    if (!fallbackEstimate) return null;
     return (
       <div className="rounded-xl border border-accent/20 bg-accent-subtle p-5">
         <div className="flex items-center gap-2 mb-2">
@@ -209,12 +222,38 @@ export function BudgetCard({ summary, items, fallbackEstimate }: BudgetCardProps
           </h4>
         </div>
         <p className="text-xl font-semibold tracking-tight text-accent-hover mb-2">
-          {fallbackEstimate || 'Budget details unavailable'}
+          {fallbackEstimate}
         </p>
         <p className="text-sm text-accent/80">Itemized details are not available for this older design.</p>
       </div>
     );
   }
+
+  const grandMax = summary.grand_total?.max ?? 0;
+  const grandMin = summary.grand_total?.min ?? 0;
+
+  if (grandMax <= 0) {
+    if (items.length === 0) return null;
+    return (
+      <div className="rounded-xl border border-accent/20 bg-accent-subtle p-5">
+        <div className="flex items-center gap-2 mb-2">
+          <TrendingUp className="h-4 w-4 text-accent" aria-hidden="true" />
+          <h4 className="text-xs font-semibold uppercase tracking-widest text-accent">
+            Estimated Budget
+          </h4>
+        </div>
+        <p className="text-sm font-medium text-text-primary">
+          Nothing to buy — all detected items already fit this style.
+        </p>
+      </div>
+    );
+  }
+
+  const reqMid = ((summary.required_purchase_total?.min ?? 0) + (summary.required_purchase_total?.max ?? 0)) / 2;
+  const optMid = ((summary.optional_upgrade_total?.min ?? 0) + (summary.optional_upgrade_total?.max ?? 0)) / 2;
+  const totalMid = reqMid + optMid;
+  const reqPct = totalMid > 0 ? Math.round((reqMid / totalMid) * 100) : 100;
+  const optPct = totalMid > 0 ? 100 - reqPct : 0;
 
   return (
     <>
@@ -234,11 +273,10 @@ export function BudgetCard({ summary, items, fallbackEstimate }: BudgetCardProps
         </h4>
       </div>
       <p className="text-2xl font-semibold tracking-tight text-accent-hover mb-2">
-        ${summary?.grand_total?.min ?? 0}–${summary?.grand_total?.max ?? 0}
+        ${grandMin}–${grandMax}
       </p>
       
-      {summary?.grand_total && (
-        <div className="flex gap-4 text-xs font-medium text-text-tertiary">
+      <div className="flex gap-4 text-xs font-medium text-text-tertiary mb-3">
         <span>Required: ${summary.required_purchase_total?.min ?? 0}–${summary.required_purchase_total?.max ?? 0}</span>
         {(summary.optional_upgrade_total?.min > 0 || summary.optional_upgrade_total?.max > 0) && (
           <>
@@ -246,24 +284,25 @@ export function BudgetCard({ summary, items, fallbackEstimate }: BudgetCardProps
             <span>Optional: ${summary.optional_upgrade_total.min}–${summary.optional_upgrade_total.max}</span>
           </>
         )}
+      </div>
+      
+      {/* Real Required vs Optional breakdown computed from actual item totals */}
+      {totalMid > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex h-2 w-full rounded-full overflow-hidden bg-surface">
+            {reqPct > 0 && (
+              <div className="bg-accent h-full" style={{ width: `${reqPct}%` }} title={`Required: ${reqPct}%`} />
+            )}
+            {optPct > 0 && (
+              <div className="bg-accent/45 h-full" style={{ width: `${optPct}%` }} title={`Optional: ${optPct}%`} />
+            )}
+          </div>
+          <div className="flex justify-between text-[10px] font-medium text-accent/80 px-0.5">
+            <span>Required {reqPct}%</span>
+            {optPct > 0 && <span>Optional {optPct}%</span>}
+          </div>
         </div>
       )}
-      
-      {/* 40/20/25/15 distribution */}
-      <div className="flex flex-col gap-2">
-        <div className="flex h-2 w-full rounded-full overflow-hidden bg-surface">
-          <div className="bg-accent h-full" style={{ width: '40%' }} title="Furniture: 40%" />
-          <div className="bg-accent/80 h-full" style={{ width: '25%' }} title="Soft Furnishings: 25%" />
-          <div className="bg-accent/60 h-full" style={{ width: '20%' }} title="Lighting: 20%" />
-          <div className="bg-accent/40 h-full" style={{ width: '15%' }} title="Accessories: 15%" />
-        </div>
-        <div className="flex justify-between text-[10px] font-medium text-accent/80 px-1">
-          <span>Furn. 40%</span>
-          <span>Soft 25%</span>
-          <span>Light 20%</span>
-          <span>Acc. 15%</span>
-        </div>
-      </div>
     </div>
 
     <Dialog 

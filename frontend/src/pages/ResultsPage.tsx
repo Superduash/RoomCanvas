@@ -3,7 +3,7 @@ import { useParams, Link, useSearchParams, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Download, Check, RefreshCw, Share2, ChevronLeft, AlertTriangle, Layers, Clock, Sparkles,
-  SplitSquareHorizontal, Image as ImageIcon, ArrowLeftRight, Trash2, Edit2, Copy
+  SplitSquareHorizontal, Image as ImageIcon, ArrowLeftRight, Trash2, Edit2, Copy, Ruler
 } from 'lucide-react';
 import { Dialog } from '../components/primitives/Dialog';
 import React, { Suspense } from 'react';
@@ -14,6 +14,7 @@ const DesignEditorPanel = React.lazy(() => import('../components/refine/DesignEd
 import {
   FurnitureList, DimensionCard, PaletteSwatches, BudgetCard, TextBlock, DesignRationale
 } from '../components/results/RecommendationPanel';
+import { DesignAssistantChat } from '../components/results/DesignAssistantChat';
 import { MeasurementOverlay } from '../components/measurement/MeasurementOverlay';
 import { Button } from '../components/primitives/Button';
 import { Badge } from '../components/primitives/Badge';
@@ -27,7 +28,8 @@ import {
   useDuplicateProject,
   useDeleteProject,
   useActiveProvider,
-  useActiveTextProvider
+  useActiveTextProvider,
+  useUserPreferences
 } from '../api/queries';
 import { useUIStore } from '../store/uiStore';
 import { resolveImageUrl } from '../api/client';
@@ -60,6 +62,7 @@ export function ResultsPage() {
   const hasProvider = activeProvider?.is_available ?? false;
 
   const { data: activeTextProvider } = useActiveTextProvider();
+  const { data: userPrefs } = useUserPreferences(true);
 
   // Fetch the entire project timeline
   const { data: projectDetails, isLoading, isError } = useProjectTimeline(safeId);
@@ -172,6 +175,7 @@ export function ResultsPage() {
   const timeline = projectDetails.timeline;
 
   const isCompleted = activeGeneration.status === 'completed';
+  const isPersonal = activeGeneration.status === 'personal';
   const isFailed = activeGeneration.status === 'failed' || activeGeneration.status === 'failed_analysis';
   const isRootGeneration = activeGeneration.parent_generation_id === null;
   const isRefinement = !isRootGeneration;
@@ -471,7 +475,37 @@ export function ResultsPage() {
             transition={{ duration: 0.6, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
             className="bg-surface rounded-2xl border border-border shadow-sm p-2"
           >
-            {!isCompleted && !isFailed ? (
+            {isPersonal ? (
+              <div className="space-y-3">
+                <div className="rounded-xl overflow-hidden relative bg-surface-alt/40 flex items-center justify-center">
+                  <img
+                    src={originalSrc}
+                    alt={project.room_type_detected || 'Personal room'}
+                    className="w-full max-h-[75vh] object-contain object-center"
+                    fetchPriority="high"
+                    decoding="async"
+                  />
+                  <span className="absolute top-3 left-3 z-10 bg-surface/90 backdrop-blur-md px-3 py-1 text-xs font-semibold rounded-full shadow-sm border border-border">
+                    Personal Room
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5 px-1 pb-1">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={<Ruler className="h-4 w-4" />}
+                    onClick={() => setShowMeasurement(true)}
+                  >
+                    Measure Room (Photo)
+                  </Button>
+                  <Link to="/measure">
+                    <Button variant="ghost" size="sm" icon={<Sparkles className="h-4 w-4" />}>
+                      Live AR Measure
+                    </Button>
+                  </Link>
+                </div>
+              </div>
+            ) : !isCompleted && !isFailed ? (
               <RegeneratingState isCompleted={isCompleted} isFailed={isFailed} />
             ) : isCompleted && variation ? (
               <>
@@ -591,10 +625,10 @@ export function ResultsPage() {
               <DesignEditorPanel
                 generationId={activeGeneration.id}
                 projectId={project.id}
-                disabled={!isCompleted}
+                disabled={!isCompleted && !isPersonal}
                 defaultDimensions={analysisData?.estimated_dimensions}
                 initialOptions={lastCustomizationMap[project.id]}
-                isRefinement={isRefinement}
+                isRefinement={isRefinement && !isPersonal}
               />
             </Suspense>
           </div>
@@ -619,10 +653,17 @@ export function ResultsPage() {
 
             return (
               <div>
-                <div className="flex items-center gap-2 mb-5">
+                <div className="flex items-center gap-2 mb-3">
                   <Sparkles className="h-5 w-5 text-accent" />
-                  <h2 className="text-lg font-semibold text-text-primary">AI Analysis</h2>
+                  <h2 className="text-lg font-semibold text-text-primary">
+                    {isRefinement ? 'Original Room Analysis' : 'AI Analysis'}
+                  </h2>
                 </div>
+                {isRefinement && (
+                  <p className="text-xs text-text-tertiary mb-4 leading-relaxed">
+                    Reference scan from the original room before this edit — items, colours, and budget may differ in this edited version.
+                  </p>
+                )}
                 <div className="space-y-6">
                   {showWarning && (
                     <div className="rounded-xl border border-warning bg-warning-subtle p-5 flex items-start gap-3 shadow-sm">
@@ -644,11 +685,14 @@ export function ResultsPage() {
                     />
                   )}
 
-                  {caps.dimensions ? (
+                  {caps.dimensions &&
+                    (analysisData.estimated_dimensions?.width_ft ?? 0) > 0 &&
+                    (analysisData.estimated_dimensions?.length_ft ?? 0) > 0 ? (
                     <DimensionCard
                       width={analysisData.estimated_dimensions.width_ft}
                       length={analysisData.estimated_dimensions.length_ft}
                       confidence={analysisData.estimated_dimensions.confidence}
+                      units={userPrefs?.units || 'imperial'}
                       onMeasureClick={() => setShowMeasurement(true)}
                     />
                   ) : null}
@@ -701,6 +745,14 @@ export function ResultsPage() {
               </div>
             );
           })()}
+
+          {/* Compact Conversational Assistant */}
+          <DesignAssistantChat
+            projectId={project.id}
+            generationId={activeGeneration.id}
+            variationId={variation?.id ?? null}
+            isRefinement={isRefinement}
+          />
         </div>
       </div>
 
