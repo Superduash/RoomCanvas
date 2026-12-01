@@ -38,7 +38,7 @@ def read_image_header(raw_bytes: bytes) -> tuple[int, int, str]:
     except InvalidImageError:
         raise
     except Exception as e:
-        raise InvalidImageError(f"Could not read image header: {e}")
+        raise InvalidImageError(f"Uploaded file is not a valid image: {e}")
 
 
 def _to_rgb_upright(image: Image.Image) -> Image.Image:
