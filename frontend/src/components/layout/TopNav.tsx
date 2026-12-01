@@ -7,6 +7,8 @@ import { Button } from '../primitives/Button';
 import { useAuth } from '../../auth/AuthProvider';
 import { useUserKeys } from '../../api/queries';
 import { useTheme } from '../../hooks/useTheme';
+import { api } from '../../api/client';
+import type { User } from '../../api/types';
 import { GlobalSearch } from './GlobalSearch';
 import { Skeleton } from '../primitives/Skeleton';
 import FocusTrap from 'focus-trap-react';
@@ -28,9 +30,20 @@ export function TopNav() {
     };
   }, [mobileOpen]);
 
-  const { user, profile, signOut, isLoading, syncError } = useAuth();
+  const { user, profile, setProfile, signOut, isLoading, syncError } = useAuth();
   const { data: keys, isLoading: keysLoading } = useUserKeys(!!user);
   const { activeTheme: theme, toggleTheme } = useTheme();
+
+  const handleThemeToggle = () => {
+    const nextTheme = theme === 'light' ? 'dark' : 'light';
+    toggleTheme();
+    if (profile) {
+      setProfile({ ...profile, theme_preference: nextTheme });
+      api.patch<User>('/auth/me/settings', { theme_preference: nextTheme })
+        .then((updated) => setProfile(updated))
+        .catch(() => {});
+    }
+  };
 
   const getMissingConfig = () => {
     if (!profile) return null;
@@ -231,7 +244,7 @@ export function TopNav() {
             )}
             
             <button
-              onClick={toggleTheme}
+              onClick={handleThemeToggle}
               title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
               aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
               className="h-8 w-8 flex items-center justify-center rounded-lg text-text-primary hover:bg-surface-alt transition-colors duration-[180ms] focus-visible:outline-none focus-visible:shadow-focus cursor-pointer select-none ml-0.5"
@@ -336,7 +349,7 @@ export function TopNav() {
                 {/* CTA */}
                 <div className="p-2.5 border-t border-border flex flex-col gap-2 shrink-0">
                   <button
-                    onClick={toggleTheme}
+                    onClick={handleThemeToggle}
                     className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-all duration-base text-text-secondary hover:bg-surface-alt hover:text-text-primary touch-manipulation active:scale-[0.98]"
                   >
                     <AnimatePresence mode="wait" initial={false}>
