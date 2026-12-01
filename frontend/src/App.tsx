@@ -27,6 +27,19 @@ export default function App() {
   useEffect(() => {
     // Fire-and-forget warmup ping to wake up free-tier backend (e.g. Render)
     api.get('/health').catch(() => {});
+
+    // Prevent browser from navigating to dropped local file:/// URLs if user misses a dropzone
+    const preventFileNav = (e: DragEvent) => {
+      if (e.dataTransfer?.types?.includes('Files')) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('dragover', preventFileNav);
+    window.addEventListener('drop', preventFileNav);
+    return () => {
+      window.removeEventListener('dragover', preventFileNav);
+      window.removeEventListener('drop', preventFileNav);
+    };
   }, []);
 
   return (

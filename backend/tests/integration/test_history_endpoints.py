@@ -57,3 +57,26 @@ async def test_history_endpoints_workflow(client, db):
     
     # Verify DB is empty
     assert len(await repo.list_all()) == 0
+
+
+@pytest.mark.asyncio
+async def test_create_personal_project(client, db):
+    import io
+    from PIL import Image
+    from unittest.mock import AsyncMock, patch
+
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), color="tan").save(buf, format="JPEG")
+    buf.seek(0)
+
+    with patch("app.services.storage_service.StorageService.save_upload_bytes", new=AsyncMock(return_value="uploads/personal_test.jpg")):
+        resp = client.post(
+            "/api/projects/personal",
+            files={"image": ("my_room.jpg", buf, "image/jpeg")},
+            data={"name": "My Living Room"},
+        )
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["status"] == "personal"
+    assert body["title"] == "My Living Room"
+    assert body["project_id"] == body["id"]

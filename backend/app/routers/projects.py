@@ -54,9 +54,12 @@ async def create_personal_project(
             detail=f"Image exceeds {settings.MAX_UPLOAD_SIZE_MB}MB limit.",
         )
 
-    cleaned_bytes, orig_w, orig_h, clean_w, clean_h = clean_upload_image(raw_bytes)
-    image_hash = hashlib.sha256(cleaned_bytes).hexdigest()
-    storage_key = await StorageService.save_upload_bytes(cleaned_bytes, ext="jpg")
+    cleaned_bytes, clean_w, clean_h, image_hash = clean_upload_image(raw_bytes)
+    storage_key = await StorageService.save_upload_bytes(
+        cleaned_bytes,
+        "image/jpeg",
+        image.filename or "room.jpg",
+    )
 
     clean_name = (name or "").strip()[:80] or "My Room"
     repo = GenerationRepository(db, user_id=current_user.id)
