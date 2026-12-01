@@ -42,7 +42,7 @@ def _needs_visual_inspection(message: str) -> bool:
 
 class ChatTurn(BaseModel):
     role: Literal["user", "assistant"]
-    content: str = Field(..., min_length=1, max_length=1500)
+    content: str = Field(..., min_length=1, max_length=6000)
 
 
 class DesignChatRequest(BaseModel):
