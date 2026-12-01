@@ -407,13 +407,17 @@ export function ResultsPage() {
               <div className="flex flex-wrap items-center gap-2 mb-2">
                 {activeGeneration.status === 'pending' || activeGeneration.status === 'analyzed' ? (
                   <Badge variant="info" dot>Generating</Badge>
+                ) : isPersonal ? (
+                  <Badge variant="accent" dot>Personal</Badge>
                 ) : isCompleted ? null : (
                   <Badge variant="danger" dot>Failed</Badge>
                 )}
                 {!isRootGeneration && (
                   <Badge variant="accent" dot>Refinement</Badge>
                 )}
-                <Badge variant="outline">{formatStyleName(activeGeneration.style)}</Badge>
+                {!isPersonal && (
+                  <Badge variant="outline">{formatStyleName(activeGeneration.style)}</Badge>
+                )}
               </div>
               <div className="flex items-center gap-2.5">
                 <h1 className="text-2xl md:text-3xl font-semibold tracking-tight text-text-primary">
@@ -498,7 +502,7 @@ export function ResultsPage() {
                   >
                     Measure Room (Photo)
                   </Button>
-                  <Link to="/measure">
+                  <Link to="/measure-live">
                     <Button variant="ghost" size="sm" icon={<Sparkles className="h-4 w-4" />}>
                       Live AR Measure
                     </Button>

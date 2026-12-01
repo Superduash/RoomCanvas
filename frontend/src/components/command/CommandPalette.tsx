@@ -68,7 +68,7 @@ export function CommandPalette() {
               <History className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
               <span>Library</span>
             </Command.Item>
-            <Command.Item onSelect={() => go('/measure')} className="cmd-item">
+            <Command.Item onSelect={() => go('/measure-live')} className="cmd-item">
               <Ruler className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
               <span>Live AR Measure</span>
             </Command.Item>

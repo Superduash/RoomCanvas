@@ -16,7 +16,7 @@ const PAGES = [
   { label: 'New Design', path: '/upload' },
   { label: 'History', path: '/history' },
   { label: 'Library', path: '/history' },
-  { label: 'Live AR Measure', path: '/measure' },
+  { label: 'Live AR Measure', path: '/measure-live' },
   { label: 'Profile', path: '/profile' },
   { label: 'Settings', path: '/settings' },
 ];

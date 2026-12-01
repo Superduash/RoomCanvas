@@ -1,10 +1,10 @@
-import { useMemo, useState, useCallback, useEffect } from 'react';
+import { useMemo, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { AlertTriangle, RefreshCw, Search, LayoutGrid, Trash2, List as ListIcon, Plus, Upload, X } from 'lucide-react';
-import { useDropzone } from 'react-dropzone';
+import { AlertTriangle, RefreshCw, Search, LayoutGrid, Trash2, List as ListIcon, Plus } from 'lucide-react';
 import { useHistory, useDeleteAllHistory, useCreatePersonalProject } from '../api/queries';
 import { HistoryCard, HistoryCardSkeleton, EmptyHistory } from '../components/history/HistoryCard';
+import { Dropzone } from '../components/upload/Dropzone';
 import { Button } from '../components/primitives/Button';
 import { Dialog } from '../components/primitives/Dialog';
 import { Input } from '../components/primitives/Input';
@@ -34,42 +34,6 @@ export function HistoryPage() {
   const navigate = useNavigate();
   const deleteAll = useDeleteAllHistory();
   const createPersonal = useCreatePersonalProject();
-
-  const onDropPersonal = useCallback((accepted: File[]) => {
-    if (!accepted.length) return;
-    const f = accepted[0];
-    setPersonalFile(f);
-    setPersonalPreview(URL.createObjectURL(f));
-  }, []);
-
-  const { getRootProps: getPersonalRootProps, getInputProps: getPersonalInputProps, isDragActive: isPersonalDrag } = useDropzone({
-    onDrop: onDropPersonal,
-    accept: { 'image/*': ['.png', '.jpg', '.jpeg', '.webp'] },
-    maxFiles: 1,
-  });
-
-  useEffect(() => {
-    if (!addOpen) return;
-    const handlePaste = (e: ClipboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-      const items = e.clipboardData?.items;
-      if (!items) return;
-      for (const item of Array.from(items)) {
-        if (item.type.startsWith('image/')) {
-          const blob = item.getAsFile();
-          if (blob) {
-            e.preventDefault();
-            setPersonalFile(blob);
-            setPersonalPreview(URL.createObjectURL(blob));
-            return;
-          }
-        }
-      }
-    };
-    window.addEventListener('paste', handlePaste);
-    return () => window.removeEventListener('paste', handlePaste);
-  }, [addOpen]);
 
   const handleSavePersonal = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -356,41 +320,21 @@ export function HistoryPage() {
         <form onSubmit={handleSavePersonal} className="space-y-4 mt-2">
           <div>
             <label className="block text-sm font-medium text-text-primary mb-1.5">
-              Upload room photograph
+              Upload or take a room photograph
             </label>
-            {personalPreview ? (
-              <div className="relative rounded-xl overflow-hidden border border-border bg-surface-alt aspect-[16/10]">
-                <img src={personalPreview} alt="Room preview" className="w-full h-full object-cover" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPersonalFile(null);
-                    setPersonalPreview(null);
-                  }}
-                  className="absolute top-2 right-2 p-1.5 rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors"
-                  aria-label="Remove selected image"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            ) : (
-              <div
-                {...getPersonalRootProps()}
-                className={cn(
-                  'border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-colors',
-                  isPersonalDrag
-                    ? 'border-accent bg-accent-subtle/40'
-                    : 'border-border hover:border-accent/60 bg-surface-alt/40'
-                )}
-              >
-                <input {...getPersonalInputProps()} />
-                <Upload className="h-7 w-7 text-text-tertiary mx-auto mb-2" />
-                <p className="text-sm font-medium text-text-primary">
-                  Tap to upload or drag &amp; drop
-                </p>
-                <p className="text-xs text-text-tertiary mt-1">JPEG, PNG, WEBP</p>
-              </div>
-            )}
+            <Dropzone
+              onFileAccepted={(file) => {
+                setPersonalFile(file);
+                setPersonalPreview(URL.createObjectURL(file));
+              }}
+              maxSizeMB={10}
+              allowedTypes={['image/jpeg', 'image/png', 'image/webp']}
+              previewUrl={personalPreview}
+              onRemove={() => {
+                setPersonalFile(null);
+                setPersonalPreview(null);
+              }}
+            />
           </div>
 
           <div>
