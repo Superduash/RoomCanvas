@@ -31,6 +31,7 @@ export default defineConfig({
   clearScreen: false,
   resolve: {
     tsconfigPaths: true,
+    dedupe: ['three'],
   },
   customLogger: {
     ...console,
