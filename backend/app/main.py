@@ -131,9 +131,9 @@ async def lifespan(app: FastAPI):
     """
     # ── Startup ──────────────────────────────────────────────────────────────
 
-    # Protect against decompression bombs
+    # Protect against decompression bombs (match MAX_PIXELS_HARD in image_utils)
     from PIL import Image
-    Image.MAX_IMAGE_PIXELS = 40_000_000
+    Image.MAX_IMAGE_PIXELS = 60_000_000
 
     if not settings.FERNET_SECRET_KEY:
         logger.warning("FERNET_SECRET_KEY is not set — BYOK encrypted key storage will fail.")

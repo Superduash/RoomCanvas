@@ -324,9 +324,10 @@ export function useDuplicateProject() {
 export function useCreatePersonalProject() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ image, name }: { image: File; name: string }) => {
+    mutationFn: async ({ image, name }: { image: File; name: string }) => {
+      const preparedImage = await prepareUploadImage(image);
       const formData = new FormData();
-      formData.append('image', image);
+      formData.append('image', preparedImage);
       formData.append('name', name);
       return api.postForm<GenerationOut & { project_id?: number }>('/projects/personal', formData, 60000);
     },
