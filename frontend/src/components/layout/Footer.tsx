@@ -77,7 +77,7 @@ export function Footer() {
         <div className="flex flex-col items-center gap-4 pt-4 sm:pt-6 border-t border-border">
           {/* Social Links */}
           <div className="flex flex-col items-center gap-2">
-            <span className="text-2xs text-text-tertiary">v1.0.0</span>
+            <span className="text-2xs text-text-tertiary">v1.5</span>
             <div className="flex items-center gap-3">
               <a
                 href="https://github.com/Superduash"

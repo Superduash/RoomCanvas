@@ -243,7 +243,7 @@ app = FastAPI(
     description=(
         "RoomCanvas AI — Intelligent interior space redesign powered by Gemini and Replicate."
     ),
-    version="1.0.0",
+    version="1.5.0",
     lifespan=lifespan,
     docs_url="/docs",
     redoc_url="/redoc",

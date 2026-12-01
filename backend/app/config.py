@@ -10,7 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     # ── Application ───────────────────────────────────────────────────────────
     APP_NAME: str = "RoomCanvas AI"
-    APP_VERSION: str = "1.0.0"
+    APP_VERSION: str = "1.5.0"
     DEBUG: bool = False
     PUBLIC_BASE_URL: str = "https://roomcanvas.onrender.com"
 
