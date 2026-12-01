@@ -281,7 +281,7 @@ export function UploadPage() {
           <div className="bg-surface rounded-2xl border border-border p-4 sm:p-5 shadow-sm mb-5 sm:mb-6">
             <Dropzone
               onFileAccepted={handleFileAccepted}
-              maxSizeMB={25}
+              maxSizeMB={config?.max_upload_mb ?? 10}
               allowedTypes={config?.allowed_types ?? ['image/jpeg', 'image/png', 'image/webp']}
               previewUrl={pendingPreviewUrl ?? undefined}
               onRemove={handleRemove}

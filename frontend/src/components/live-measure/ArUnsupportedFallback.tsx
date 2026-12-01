@@ -10,7 +10,7 @@ interface ArUnsupportedFallbackProps {
 
 export function ArUnsupportedFallback({ reason }: ArUnsupportedFallbackProps) {
   return (
-    <div className="flex min-h-[calc(100vh-100px)] flex-col items-center justify-center gap-4 px-6 text-center bg-bg w-full">
+    <div className="flex min-h-[calc(100dvh-80px)] flex-col items-center justify-center gap-4 px-4 sm:px-6 py-8 text-center bg-bg w-full">
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}

@@ -153,5 +153,13 @@ export const api = {
 // e.g. "uploads/xyz.jpg" → https://PROJECT.supabase.co/storage/v1/object/public/roomcanvas/uploads/xyz.jpg
 export function resolveImageUrl(url: string | null | undefined, _width?: number): string {
   if (!url) return '';
-  return url;
+  const trimmed = url.trim();
+  // Never pass local filesystem paths or file:// URIs to browser <img src> / <a href>
+  if (/^(file:|\/tmp\/|[a-zA-Z]:[\\/])/i.test(trimmed)) {
+    return '';
+  }
+  if (/^(https?:\/\/|\/|blob:|data:image\/)/i.test(trimmed)) {
+    return trimmed;
+  }
+  return '';
 }

@@ -309,9 +309,12 @@ class StorageService:
     def resolve_public_url(key: str | None) -> str:
         if not key:
             return ""
-        if key.startswith("http"):
-            return key
-        return _get_supabase().storage.from_(_BUCKET).get_public_url(key)
+        cleaned = key.strip()
+        if cleaned.startswith("file://") or cleaned.startswith("/tmp/") or (len(cleaned) >= 3 and cleaned[1] == ":" and cleaned[2] in ("\\", "/")):
+            return ""
+        if cleaned.startswith("http"):
+            return cleaned
+        return _get_supabase().storage.from_(_BUCKET).get_public_url(cleaned)
 
     @staticmethod
     def delete_file_if_exists(file_path: str):
