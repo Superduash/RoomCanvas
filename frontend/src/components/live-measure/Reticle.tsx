@@ -9,6 +9,7 @@ interface ReticleProps {
   snapPoints?: THREE.Vector3[];
 }
 
+const TRACKABLE_TYPES: XRHitTestTrackableType[] = ['plane', 'point'];
 const MISS_GRACE_FRAMES = 18; // ~300ms at 60fps so brief 1-2 frame dropouts don't reset live measurement
 
 export function Reticle({ hitPositionRef, onSurfaceChange, snapPoints }: ReticleProps) {
@@ -76,7 +77,7 @@ export function Reticle({ hitPositionRef, onSurfaceChange, snapPoints }: Reticle
       console.warn('[Reticle] Hit test error:', err);
       // Don't throw, just skip this frame
     }
-  }, 'viewer');
+  }, 'viewer', TRACKABLE_TYPES);
 
   useFrame(() => {
     const group = reticleRef.current;
