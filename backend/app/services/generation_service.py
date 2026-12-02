@@ -352,36 +352,15 @@ class GenerationService:
                     if is_platform and generation.user_id:
                         record_platform_success(generation.user_id)
 
-                    # Sync Mapped Elements / Palette / Budget with the actual generated image (non-fatal)
+                    # Sync Mapped Elements / Palette / Budget / Rationale with the actual generated image (non-fatal)
                     if raw_result_bytes:
-                        try:
-                            import asyncio
-                            import io as _io
-                            from PIL import Image as _PILImage
-                            with _PILImage.open(_io.BytesIO(raw_result_bytes)) as after_pil:
-                                after_bytes = resize_for_upload(after_pil)
-                            text_prov = await get_text_provider(session, generation.user_id)
-                            after_res = await asyncio.wait_for(
-                                text_prov.analyze_room(after_bytes, "image/jpeg", effective_style),
-                                timeout=18.0,
-                            )
-                            if _is_valid_room_scan(after_res):
-                                from app.services.analysis_service import compute_budget_summary
-                                merged = dict(analysis_data or {})
-                                # Keep original room geometry/type if already known
-                                if merged.get("estimated_dimensions", {}).get("width_ft", 0) > 0:
-                                    after_res["estimated_dimensions"] = merged["estimated_dimensions"]
-                                if merged.get("room_type") and str(merged.get("room_type")).lower() != "unknown":
-                                    after_res["room_type"] = merged["room_type"]
-                                if merged.get("built_in_objects") and not after_res.get("built_in_objects"):
-                                    after_res["built_in_objects"] = merged["built_in_objects"]
-                                all_objs = (after_res.get("movable_objects") or []) + (after_res.get("built_in_objects") or [])
-                                after_res["budget_summary"] = compute_budget_summary(all_objs)
-                                after_res.pop("estimated_budget_range", None)
-                                generation.analysis_json = json.dumps(after_res)
-                                await session.commit()
-                        except Exception as sync_err:
-                            logger.debug(f"Generation id={generation.id}: post-gen analysis sync skipped: {sync_err}")
+                        from app.services.analysis_service import sync_analysis_with_generated_image
+                        synced_json = await sync_analysis_with_generated_image(
+                            session, generation.user_id, raw_result_bytes, analysis_data
+                        )
+                        if synced_json:
+                            generation.analysis_json = synced_json
+                            await session.commit()
                     
                 except InferenceServiceError as storage_err:
                     # Storage unavailable after retries - we have the image but can't save it

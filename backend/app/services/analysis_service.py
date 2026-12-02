@@ -30,6 +30,82 @@ def compute_budget_summary(furniture: list) -> dict:
         "items_kept_count": len([f for f in valid_furniture if f.get("purchase_status") == "keep_existing"]),
     }
 
+
+def extract_existing_item_names(analysis_json: str | dict | None, limit: int = 6) -> list[str]:
+    """Extract readable movable item names from analysis_json for prompt preservation."""
+    if not analysis_json:
+        return []
+    try:
+        data = json.loads(analysis_json) if isinstance(analysis_json, str) else analysis_json
+    except Exception:
+        return []
+    if not isinstance(data, dict):
+        return []
+    names: list[str] = []
+    seen: set[str] = set()
+    for obj in (data.get("movable_objects") or []):
+        if not isinstance(obj, dict):
+            continue
+        label = str(obj.get("item") or obj.get("name") or "").strip()
+        if not label or label.casefold() in seen:
+            continue
+        seen.add(label.casefold())
+        names.append(label)
+        if len(names) >= limit:
+            break
+    return names
+
+
+async def sync_analysis_with_generated_image(
+    session,
+    user_id: int | None,
+    raw_image_bytes: bytes,
+    existing_analysis: str | dict | None = None,
+) -> str | None:
+    """Inspect an already-generated image and return updated analysis_json grounded in what is visible."""
+    if not raw_image_bytes:
+        return None
+    try:
+        import asyncio
+        import io
+        from PIL import Image as PILImage
+        from app.utils.image_utils import resize_for_upload
+
+        with PILImage.open(io.BytesIO(raw_image_bytes)) as after_pil:
+            after_bytes = resize_for_upload(after_pil)
+
+        text_prov = await get_text_provider(session, user_id)
+        after_res = await asyncio.wait_for(
+            text_prov.analyze_room(after_bytes, "image/jpeg", "__inspect_generated__"),
+            timeout=18.0,
+        )
+        if not (isinstance(after_res, dict) and after_res.get("movable_objects") is not None and after_res.get("color_palette") is not None):
+            return None
+
+        merged: dict = {}
+        if isinstance(existing_analysis, str) and existing_analysis:
+            try:
+                merged = json.loads(existing_analysis)
+            except Exception:
+                merged = {}
+        elif isinstance(existing_analysis, dict):
+            merged = dict(existing_analysis)
+
+        if merged.get("estimated_dimensions", {}).get("width_ft", 0) > 0:
+            after_res["estimated_dimensions"] = merged["estimated_dimensions"]
+        if merged.get("room_type") and str(merged.get("room_type")).lower() != "unknown":
+            after_res["room_type"] = merged["room_type"]
+        if merged.get("built_in_objects") and not after_res.get("built_in_objects"):
+            after_res["built_in_objects"] = merged["built_in_objects"]
+
+        all_objs = (after_res.get("movable_objects") or []) + (after_res.get("built_in_objects") or [])
+        after_res["budget_summary"] = compute_budget_summary(all_objs)
+        after_res.pop("estimated_budget_range", None)
+        return json.dumps(after_res)
+    except Exception as sync_err:
+        logger.debug(f"Post-gen analysis sync skipped: {sync_err}")
+        return None
+
 class AnalysisService:
     def __init__(self, repository: GenerationRepository):
         self.repository = repository

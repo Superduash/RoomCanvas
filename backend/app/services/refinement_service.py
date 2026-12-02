@@ -142,12 +142,16 @@ class RefinementService:
 
                 is_removal = bool(instruction and any(kw in instruction.lower() for kw in _REMOVAL_KEYWORDS))
                 budget_tier = getattr(customization, "budget_tier", None) if customization else None
+                from app.services.analysis_service import extract_existing_item_names
+                existing_items = extract_existing_item_names(parent.analysis_json)
                 built = build_refine_prompt(
                     prov_name,
                     instruction,
                     opts=opts,
                     is_removal=is_removal,
                     budget_tier=budget_tier,
+                    existing_items=existing_items,
+                    refine_mode=getattr(opts, "refine_mode", None) if opts else None,
                 )
                 generation.prompt_text = built.text
                 generation.prompt_version = built.version
@@ -187,6 +191,15 @@ class RefinementService:
                 # Only record platform cap after image is saved successfully
                 if is_platform and generation.user_id:
                     record_platform_success(generation.user_id)
+
+                # Sync Mapped Elements / Palette / Budget / Rationale with the refined image (non-fatal)
+                if raw_result_bytes:
+                    from app.services.analysis_service import sync_analysis_with_generated_image
+                    synced_json = await sync_analysis_with_generated_image(
+                        session, generation.user_id, raw_result_bytes, generation.analysis_json
+                    )
+                    if synced_json:
+                        generation.analysis_json = synced_json
 
                 elapsed = round(time.perf_counter() - t0, 2)
                 generation.processing_time_sec = elapsed

@@ -56,7 +56,24 @@ def sanitize_prompt(text: str) -> str:
 def estimate_tokens(text: str) -> int:
     return len(text.split()) * 1.3  # rough word-to-token estimate, good enough for a guardrail
 
+INSPECT_GENERATED_PROMPT_V1 = """
+You are an expert interior designer inspecting an ALREADY GENERATED room design image.
+Return a structured JSON response describing ONLY what is actually visible in this exact image.
+
+STRICT GROUNDING RULES:
+1. Do NOT invent, hallucinate, or suggest missing items from any predefined style template.
+2. `movable_objects`: list ONLY the movable furniture, lighting, plants, rugs, and decor items that are ACTUALLY VISIBLE in this image. Describe each item's real visible color, material, and approximate size, and provide realistic non-zero `price_min` and `price_max` estimates in USD. Use "new_purchase" for styled/added furnishings and "keep_existing" for basic/standard pieces.
+3. `built_in_objects`: list permanent architectural features visible (walls, windows, doors, ceiling molding, built-in cabinetry).
+4. `color_palette`: extract ONLY the dominant colors actually present in this rendered image (name, hex, role).
+5. `lighting_suggestions`, `layout_notes`, and `style_explanation`: describe and evaluate ONLY the lighting, layout, and design style actually shown in this image.
+6. `redesign_prompt`: write a concise 1-sentence summary of the rendered room as shown.
+7. `furniture`: leave empty for legacy compatibility.
+"""
+
 def get_analysis_prompt(style_id: str) -> str:
+    if style_id == "__inspect_generated__" or (style_id and style_id.startswith("__inspect_generated__")):
+        return INSPECT_GENERATED_PROMPT_V1
+
     if style_id in ("auto", "personal", ""):
         style_hint = (
             "No specific style is forced. Assess the room's natural character and architecture, "

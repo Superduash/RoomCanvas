@@ -248,14 +248,21 @@ def build_refine_prompt(
     opts: DesignOptions | None = None,
     is_removal: bool = False,
     budget_tier: str | None = None,
+    existing_items: list[str] | None = None,
+    refine_mode: str | None = None,
 ) -> BuiltPrompt:
     clean_instr = sanitize_user_text(instruction)[:1200]
     applied: list[str] = []
     dropped: list[str] = []
 
+    eff_mode = refine_mode or (getattr(opts, "refine_mode", None) if opts else None)
     is_full_layout = bool(
-        (opts and opts.change_level == "full")
-        or (clean_instr and any(kw in clean_instr.lower() for kw in _FULL_LAYOUT_KEYWORDS))
+        eff_mode == "redesign"
+        or (
+            eff_mode is None
+            and clean_instr
+            and any(kw in clean_instr.lower() for kw in _FULL_LAYOUT_KEYWORDS)
+        )
     )
 
     if is_removal and clean_instr:
@@ -273,15 +280,33 @@ def build_refine_prompt(
             "while freely rearranging and updating furniture and decor as requested."
         )
         applied.append("Full layout edit")
+    elif clean_instr and eff_mode == "modify":
+        body = (
+            f'Edit this room photo: "{clean_instr}". '
+            "Modify ONLY the specified existing item(s). "
+            "Keep all other furniture, walls, windows, lighting direction, and camera angle unchanged. "
+            "Do not add, remove, or restyle unrelated cushions, pillows, or artwork, and keep untouched lamps and ceiling lights at their exact current brightness and on/off state."
+        )
+        applied.append("Modify existing edit")
     elif clean_instr:
         body = (
             f'Edit this room photo: "{clean_instr}". '
-            "Keep all other furniture, walls, windows, lighting direction, and camera angle unchanged. "
+            "Only add or remove the exact items requested. "
+            "Keep all other existing furniture (including exact shape, size, position, and style—do not convert straight sofas into sectionals or alter tables), walls, windows, lighting direction, and camera angle unchanged. "
             "Do not add, remove, or restyle unrelated cushions, pillows, or artwork, and keep untouched lamps and ceiling lights at their exact current brightness and on/off state."
         )
         applied.append("Text edit")
     else:
         body = "Make a subtle clean refresh of textiles and decor while keeping all furniture and architecture unchanged."
+
+    if existing_items and not is_full_layout:
+        locked = [sanitize_user_text(x)[:60] for x in existing_items[:6] if sanitize_user_text(x)]
+        if locked:
+            body = (
+                f"{body}\nSTRICT PRESERVATION — keep these existing pieces unchanged in shape, size, position, and style "
+                f"unless explicitly targeted by the edit: {', '.join(locked)}."
+            )
+            applied.append("Existing furniture lock")
 
     if opts:
         extras = []
