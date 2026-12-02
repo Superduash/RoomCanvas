@@ -97,7 +97,10 @@ def build_design_prompt(
         accent_clause = f"Blend subtle {acc_name} accents: {', '.join(acc_bits)}" + (f" with {acc_col}." if acc_col else ".")
         applied.append(f"Accent style: {acc_name}")
 
-    stays_line = "Keep the exact walls, ceiling, floor lines, windows, doors, camera angle, and natural light direction unchanged."
+    stays_line = (
+        "Keep the exact walls, ceiling, floor lines, windows, doors, camera angle, and natural light direction unchanged. "
+        "Never block windows or doorways with tall furniture or TVs."
+    )
 
     # 2. Change level + Keep / Remove
     change_line = CHANGE_LEVEL_TEXT.get(opts.change_level, CHANGE_LEVEL_TEXT["balanced"])
@@ -162,14 +165,30 @@ def build_design_prompt(
         "Do not change any other elements of the image."
     )
 
+    # Prefer planned items/palette from the room scan so image & Mapped Elements stay aligned
+    scan_items: list[str] = []
+    scan_palette: list[str] = []
+    if scan and isinstance(scan, dict):
+        for obj in scan.get("movable_objects") or []:
+            if isinstance(obj, dict) and obj.get("item"):
+                status = obj.get("purchase_status")
+                if status in ("new_purchase", "optional_upgrade", None):
+                    scan_items.append(str(obj["item"]).strip())
+        for sw in scan.get("color_palette") or []:
+            if isinstance(sw, dict) and sw.get("name"):
+                scan_palette.append(str(sw["name"]).strip())
+
+    effective_items = scan_items[:4] if scan_items else style_items
+    effective_palette = scan_palette[:3] if (scan_palette and not opts.colors) else style_palette
+
     # Build with progressive trimming to fit provider word budget
     def assemble(item_count: int, include_realism: bool, include_mood: bool) -> str:
-        chosen_items = style_items[:item_count]
+        chosen_items = effective_items[:item_count]
         style_parts = []
         if chosen_items:
-            style_parts.append(f"Suggested design elements: {', '.join(chosen_items)}.")
-        if style_palette and item_count >= 2:
-            style_parts.append(f"Palette: {', '.join(style_palette[:3])}.")
+            style_parts.append(f"Include these design elements: {', '.join(chosen_items)}.")
+        if effective_palette and item_count >= 2:
+            style_parts.append(f"Palette: {', '.join(effective_palette[:3])}.")
         if accent_clause:
             style_parts.append(accent_clause)
         style_block = " ".join(style_parts)
@@ -186,8 +205,8 @@ def build_design_prompt(
         ]
         return "\n".join(s for s in sections if s)
 
-    # Replicate Kontext starts compact; Gemini allows fuller detail
-    start_items = 2 if provider.lower() == "replicate" else 3
+    # Replicate Kontext starts at 3 items; Gemini allows up to 4
+    start_items = 3 if provider.lower() == "replicate" else 4
     candidates = [
         (start_items, True, True),
         (2, True, True),
