@@ -593,8 +593,26 @@ def build_refine_prompt(
     else:
         body = "Make a subtle clean refresh of textiles and decor while keeping all furniture and architecture unchanged."
 
+    if provider.lower() == "cloudflare":
+        # FLUX.2 klein (512px reference) drifts on geometry unless the fixed structure is spelled out.
+        body += (
+            " Keep the exact same room structure: identical wall positions, floor, ceiling, windows, doors, "
+            "built-in fixtures, camera position, framing, and perspective, and keep every unmentioned piece of "
+            "furniture and decor in the same place with the same shape, colour, and material."
+        )
+
     if opts:
         extras = []
+        if opts.must_have:
+            # Idempotent wording: the editor re-sends previous options, so never stack duplicates.
+            extras.append(f"Make sure the room includes {', '.join(opts.must_have)} (add only if not already present).")
+            applied.append(f"Must have: {', '.join(opts.must_have)}")
+        if opts.colors:
+            extras.append(f"Use {', '.join(opts.colors)} as the accent colour.")
+            applied.append(f"Colours: {', '.join(opts.colors)}")
+        if opts.avoid:
+            extras.append(f"Do not add {', '.join(opts.avoid)}.")
+            applied.append(f"Avoid: {', '.join(opts.avoid)}")
         if opts.wall_color:
             extras.append(f'Paint the walls "{opts.wall_color}".')
             applied.append(f"Walls: {opts.wall_color}")

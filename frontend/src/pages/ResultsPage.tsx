@@ -679,15 +679,20 @@ export function ResultsPage() {
               lighting: confidence >= 0.7
             };
 
+            // Analyses re-run on this design's image describe the current version, not the original room
+            const isInheritedAnalysis = isRefinement && analysisData.analysis_source !== 'generated_image';
+            // Prices are in the currency the analysis was made in (older analyses were USD)
+            const analysisCurrency = analysisData.currency || 'USD';
+
             return (
               <div>
                 <div className="flex items-center gap-2 mb-3">
                   <Sparkles className="h-5 w-5 text-accent" />
                   <h2 className="text-lg font-semibold text-text-primary">
-                    {isRefinement ? 'Original Room Analysis' : 'AI Analysis'}
+                    {isInheritedAnalysis ? 'Original Room Analysis' : 'AI Analysis'}
                   </h2>
                 </div>
-                {isRefinement && (
+                {isInheritedAnalysis && (
                   <p className="text-xs text-text-tertiary mb-4 leading-relaxed">
                     Reference scan from the original room before this edit — items, colours, and budget may differ in this edited version.
                   </p>
@@ -730,6 +735,7 @@ export function ResultsPage() {
                       summary={analysisData.budget_summary}
                       items={[...(analysisData.movable_objects || []), ...(analysisData.built_in_objects || [])]}
                       fallbackEstimate={(analysisData as any).estimated_budget_range}
+                      currency={analysisCurrency}
                     />
                   ) : caps.budget && (analysisData as any).estimated_budget_range ? (
                     <BudgetCard
@@ -745,7 +751,7 @@ export function ResultsPage() {
                   {caps.furniture && (() => {
                     const allObjects = [...(analysisData.movable_objects || []), ...(analysisData.built_in_objects || [])];
                     return allObjects.length > 0 && (
-                      <FurnitureList items={allObjects} />
+                      <FurnitureList items={allObjects} currency={analysisCurrency} />
                     );
                   })()}
 
@@ -779,7 +785,7 @@ export function ResultsPage() {
             projectId={project.id}
             generationId={activeGeneration.id}
             variationId={variation?.id ?? null}
-            isRefinement={isRefinement}
+            isRefinement={isRefinement && analysisData?.analysis_source !== 'generated_image'}
           />
         </div>
       </div>

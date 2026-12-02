@@ -141,6 +141,10 @@ export interface AnalyzeResponse {
   };
   style_explanation: string;
   redesign_prompt: string;
+  /** ISO code the prices are in; missing on older analyses (USD). */
+  currency?: string;
+  /** 'generated_image' when the analysis was re-run on this design's image. */
+  analysis_source?: string;
   design_rationale?: {
     overview: string;
     observations: string[];

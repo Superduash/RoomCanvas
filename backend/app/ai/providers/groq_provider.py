@@ -13,9 +13,12 @@ class GroqProvider(AnalysisProvider):
         self.api_key = api_key
         self.model_name = model
         
-    async def analyze_room(self, image_bytes: bytes, mime_type: str, style_hint: str) -> dict:
+    async def analyze_room(
+        self, image_bytes: bytes, mime_type: str, style_hint: str,
+        currency: str = "USD", units: str = "imperial", previous_items: list[str] | None = None,
+    ) -> dict:
         from app.ai.prompt_builder import get_analysis_prompt
-        prompt = get_analysis_prompt(style_hint)
+        prompt = get_analysis_prompt(style_hint, currency, units, previous_items)
         
         b64_image = base64.b64encode(image_bytes).decode('utf-8')
         

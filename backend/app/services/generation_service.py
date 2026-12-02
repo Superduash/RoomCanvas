@@ -236,7 +236,7 @@ class GenerationService:
                             user_units = owner.units or "imperial"
 
                     scan_key = f"analysis:{image_hash}:scan-v3"
-                    reco_key = f"reco:{image_hash}:{effective_style}:{user_currency}:{user_units}:v1"
+                    reco_key = f"reco:{image_hash}:{effective_style}:{user_currency}:{user_units}:v2"  # v2: prices in profile currency
 
                     try:
                         cached_reco = await get_json_async(reco_key)
@@ -245,7 +245,10 @@ class GenerationService:
                         else:
                             cached_scan = await get_json_async(scan_key)
                             text_provider = await get_text_provider(session, generation.user_id)
-                            res = await text_provider.analyze_room(image_bytes, "image/jpeg", effective_style)
+                            res = await text_provider.analyze_room(
+                                image_bytes, "image/jpeg", effective_style,
+                                currency=user_currency, units=user_units,
+                            )
 
                             # Merge cached room geometry if the new call missed dimensions/built-ins
                             if isinstance(cached_scan, dict) and isinstance(res, dict):
@@ -282,6 +285,8 @@ class GenerationService:
                                 )
                             analysis_data = res
 
+                        if isinstance(analysis_data, dict):
+                            analysis_data["currency"] = user_currency
                         generation.analysis_json = json.dumps(analysis_data)
                         generation.scan_json = json.dumps(analysis_data)
                         generation.room_type_detected = analysis_data.get("room_type") or generation.room_type_detected

@@ -253,8 +253,11 @@ class GeminiProvider(AnalysisProvider, GenerationProvider):
 
         raise last_err or ProviderAppError("UNKNOWN", "Could not analyze image.", True, "Exhausted scan models", 500)
 
-    async def analyze_room(self, image_bytes: bytes, mime_type: str, style_hint: str) -> dict:
-        prompt = get_analysis_prompt(style_hint)
+    async def analyze_room(
+        self, image_bytes: bytes, mime_type: str, style_hint: str,
+        currency: str = "USD", units: str = "imperial", previous_items: list[str] | None = None,
+    ) -> dict:
+        prompt = get_analysis_prompt(style_hint, currency, units, previous_items)
         return await self.generate_json(
             image_bytes,
             mime_type,
@@ -288,7 +291,7 @@ class GeminiProvider(AnalysisProvider, GenerationProvider):
                         contents.append(types.Part.from_bytes(data=image_bytes, mime_type=mime_type))
                     contents.append(prompt_text)
 
-                    cfg = types.GenerateContentConfig(temperature=0.3, max_output_tokens=512)
+                    cfg = types.GenerateContentConfig(temperature=0.3, max_output_tokens=900)
                     resp = await asyncio.wait_for(
                         self.client.aio.models.generate_content(
                             model=model_id,

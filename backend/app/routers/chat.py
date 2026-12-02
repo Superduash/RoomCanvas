@@ -32,6 +32,8 @@ _VISUAL_KEYWORDS = (
     "look", "looks", "visible", "see", "image", "photo", "picture", "compare",
     "before", "after", "edit", "changed", "material", "texture", "wood", "plant",
     "art", "shelf", "bookshelf", "bed", "desk", "ceiling", "corner", "left", "right",
+    "space", "fit", "missing", "where", "place", "decor", "mirror", "cushion", "style",
+    "paint", "cabinet", "pendant", "item",
 )
 
 
@@ -108,11 +110,26 @@ async def ask_about_design(
 
     provider = await _resolve_gemini_provider(db, current_user.id)
 
-    is_inherited_analysis = gen.parent_generation_id is not None
     has_analysis = bool(gen.analysis_json and gen.analysis_json.strip())
+    parsed_analysis: dict = {}
+    if has_analysis:
+        try:
+            loaded = json.loads(gen.analysis_json)
+            parsed_analysis = loaded if isinstance(loaded, dict) else {}
+        except Exception:
+            parsed_analysis = {}
+    # Analyses re-run on the generated image after each design/edit describe the current design,
+    # so only flag the analysis as stale when that sync did not happen.
+    is_inherited_analysis = (
+        gen.parent_generation_id is not None
+        and parsed_analysis.get("analysis_source") != "generated_image"
+    )
+    currency = str(parsed_analysis.get("currency") or "USD").upper()
+    units = current_user.units or "imperial"
 
-    # Hybrid mode: only attach image bytes when the question needs visual inspection
-    use_vision = _needs_visual_inspection(req.message) or not has_analysis
+    # Hybrid mode: attach the image for visual questions, or whenever the stored analysis may not
+    # describe the current image (missing or inherited from before an edit).
+    use_vision = _needs_visual_inspection(req.message) or not has_analysis or is_inherited_analysis
     image_bytes: bytes | None = None
     if use_vision:
         image_path = target_var.image_path if target_var else gen.original_image_path
@@ -132,7 +149,7 @@ async def ask_about_design(
             analysis_label = (
                 "INHERITED ORIGINAL/PARENT ROOM ANALYSIS (captured BEFORE recent edits — may NOT match the current edited image)"
                 if is_inherited_analysis
-                else "STORED ROOM ANALYSIS FOR THIS DESIGN"
+                else "STORED ANALYSIS OF THIS DESIGN"
             )
             analysis_block = f"{analysis_label}:\n{json.dumps(parsed, ensure_ascii=False)[:6000]}"
         except Exception:
@@ -156,7 +173,13 @@ async def ask_about_design(
         "the original room before edits and must not be assumed to describe newly edited items.\n"
         "3. Never invent room dimensions, exact prices, or objects that are neither visible nor in the stored analysis.\n"
         "4. Keep answers concise, practical, and directly focused on the user's question.\n"
-        "5. Do NOT use raw Markdown asterisks (* or **) — write clean plain prose or simple bullet points using '• '."
+        "5. Do NOT use raw Markdown asterisks (* or **) — write clean plain prose or simple bullet points using '• '.\n"
+        f"6. All prices in the stored analysis are in {currency}. Quote every price in {currency} with its symbol and "
+        "never convert to US dollars unless the currency is USD. Prefer the stored item prices and budget totals over "
+        "new guesses, and label any new price as an estimate.\n"
+        f"7. The user prefers {'metric units (metres and centimetres)' if units == 'metric' else 'imperial units (feet and inches)'}. "
+        "Stored room dimensions are in feet; convert them when answering.\n"
+        "8. If the attached image and the stored analysis disagree, trust the image and say so briefly."
     )
 
     messages = [{"role": t.role, "content": t.content} for t in req.history[-8:]]

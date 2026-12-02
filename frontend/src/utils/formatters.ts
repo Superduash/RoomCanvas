@@ -50,3 +50,22 @@ export function getProjectDisplayTitle(
   }
   return untitledIndex !== undefined ? `Untitled Design - ${untitledIndex}` : 'Untitled Design';
 }
+
+/**
+ * Formats a price range in the analysis currency (e.g. "₹12,000–₹18,000", "$450–$700").
+ * Analyses created before currency support have no currency field and were priced in USD.
+ */
+export function formatPriceRange(min: number | null | undefined, max: number | null | undefined, currency?: string | null): string {
+  const code = (currency || 'USD').toUpperCase();
+  let fmt: Intl.NumberFormat;
+  try {
+    fmt = new Intl.NumberFormat(code === 'INR' ? 'en-IN' : undefined, {
+      style: 'currency',
+      currency: code,
+      maximumFractionDigits: 0,
+    });
+  } catch {
+    fmt = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  }
+  return `${fmt.format(Math.round(min ?? 0))}–${fmt.format(Math.round(max ?? 0))}`;
+}

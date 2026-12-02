@@ -56,6 +56,20 @@ def extract_existing_item_names(analysis_json: str | dict | None, limit: int = 6
     return names
 
 
+async def get_user_currency_units(session, user_id: int | None) -> tuple[str, str]:
+    """Profile currency/units (falls back to USD / imperial)."""
+    if not user_id:
+        return "USD", "imperial"
+    try:
+        from app.database.models import User
+        user = await session.get(User, user_id)
+        if user:
+            return (user.currency or "USD").upper(), (user.units or "imperial")
+    except Exception as e:
+        logger.debug(f"Could not load currency for user {user_id}: {e}")
+    return "USD", "imperial"
+
+
 async def sync_analysis_with_generated_image(
     session,
     user_id: int | None,
@@ -74,10 +88,15 @@ async def sync_analysis_with_generated_image(
         with PILImage.open(io.BytesIO(raw_image_bytes)) as after_pil:
             after_bytes = resize_for_upload(after_pil)
 
+        currency, units = await get_user_currency_units(session, user_id)
         text_prov = await get_text_provider(session, user_id)
         after_res = await asyncio.wait_for(
-            text_prov.analyze_room(after_bytes, "image/jpeg", "__inspect_generated__"),
-            timeout=18.0,
+            text_prov.analyze_room(
+                after_bytes, "image/jpeg", "__inspect_generated__",
+                currency=currency, units=units,
+                previous_items=extract_existing_item_names(existing_analysis, limit=12),
+            ),
+            timeout=25.0,
         )
         if not (isinstance(after_res, dict) and after_res.get("movable_objects") is not None and after_res.get("color_palette") is not None):
             return None
@@ -101,6 +120,8 @@ async def sync_analysis_with_generated_image(
         all_objs = (after_res.get("movable_objects") or []) + (after_res.get("built_in_objects") or [])
         after_res["budget_summary"] = compute_budget_summary(all_objs)
         after_res.pop("estimated_budget_range", None)
+        after_res["currency"] = currency
+        after_res["analysis_source"] = "generated_image"  # describes this design, not the original room
         return json.dumps(after_res)
     except Exception as sync_err:
         logger.debug(f"Post-gen analysis sync skipped: {sync_err}")

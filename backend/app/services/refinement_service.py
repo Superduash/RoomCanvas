@@ -139,7 +139,11 @@ class RefinementService:
                     except Exception:
                         opts = from_legacy_customization(customization, generation.style)
 
-                built = build_refine_prompt(prov_name, instruction, opts=opts)
+                from app.ai.prompt_builder import is_removal_instruction
+                built = build_refine_prompt(
+                    prov_name, instruction, opts=opts,
+                    is_removal=bool(instruction) and is_removal_instruction(instruction),
+                )
                 generation.prompt_text = built.text
                 generation.prompt_version = built.version
                 generation.prompt_report_json = json.dumps({"applied": built.applied, "dropped": built.dropped, "words": built.words})

@@ -42,9 +42,11 @@ Follow the requested JSON schema strictly. Ensure your redesign prompt describes
 
 For each object, evaluate "purchase_status" RELATIVE to the requested style ({style_hint}):
 - Use "keep_existing" ONLY if the visible item already fits the requested style well.
-- Use "new_purchase" for furniture or decor that should be added or replaced to achieve the requested style, and provide realistic non-zero price_min and price_max numbers in USD.
-- Use "optional_upgrade" for nice-to-have swaps or enhancements, with realistic non-zero price_min and price_max numbers in USD.
-Always include at least the key new or replaced items needed for the target style with realistic USD price ranges (plain numbers, never 0 for purchases/upgrades).
+- Use "new_purchase" for furniture or decor that should be added or replaced to achieve the requested style, and provide realistic non-zero price_min and price_max numbers in {currency}.
+- Use "optional_upgrade" for nice-to-have swaps or enhancements, with realistic non-zero price_min and price_max numbers in {currency}.
+- Built-in objects (walls, windows, doors, flooring, ceiling, fixed cabinetry) are "keep_existing" with price_min and price_max of 0, unless the redesign needs work on them (for example repainting walls), in which case use "optional_upgrade" with a realistic cost for that work.
+Always include every new or replaced item a finished room in this style needs (seating, tables, storage, rug, lighting, curtains, wall decor, plants, textiles as relevant to the room type), each with a realistic {currency} price range (plain numbers, never 0 for purchases/upgrades).
+{pricing_rules}
 """
 
 def sanitize_prompt(text: str) -> str:
@@ -62,24 +64,54 @@ Return a structured JSON response describing ONLY what is actually visible in th
 
 STRICT GROUNDING RULES:
 1. Do NOT invent, hallucinate, or suggest missing items from any predefined style template.
-2. `movable_objects`: list ONLY the movable furniture, lighting, plants, rugs, and decor items that are ACTUALLY VISIBLE in this image. Describe each item's real visible color, material, and approximate size, and provide realistic non-zero `price_min` and `price_max` estimates in USD. Use "new_purchase" for styled/added furnishings and "keep_existing" for basic/standard pieces.
-3. `built_in_objects`: list permanent architectural features visible (walls, windows, doors, ceiling molding, built-in cabinetry).
+2. `movable_objects`: list ONLY the movable furniture, lighting, plants, rugs, curtains, and decor items that are ACTUALLY VISIBLE in this image. Describe each item's real visible color, material, and approximate size, and provide realistic non-zero `price_min` and `price_max` estimates in {currency}. Use "new_purchase" for furnishings that were added or replaced in this design, "optional_upgrade" for small decor that is nice to have, and "keep_existing" only for items that are clearly unchanged from the original room{previous_items_hint}.
+3. `built_in_objects`: list permanent architectural features visible (walls, windows, doors, flooring, ceiling molding, built-in cabinetry) as "keep_existing" with price_min and price_max of 0, unless the design visibly changed them (for example new wall paint), in which case use "optional_upgrade" with a realistic cost.
 4. `color_palette`: extract ONLY the dominant colors actually present in this rendered image (name, hex, role).
 5. `lighting_suggestions`, `layout_notes`, and `style_explanation`: describe and evaluate ONLY the lighting, layout, and design style actually shown in this image.
 6. `redesign_prompt`: write a concise 1-sentence summary of the rendered room as shown.
 7. `furniture`: leave empty for legacy compatibility.
+8. `estimated_dimensions`: estimate the room's width and length in feet from visible cues (door height ~7 ft, standard furniture sizes).
+{pricing_rules}
 """
 
-def get_analysis_prompt(style_id: str) -> str:
+CURRENCY_MARKETS = {
+    "INR": ("India", "₹", "Indian retailers such as IKEA India, Pepperfry, Urban Ladder, and local furniture markets"),
+    "USD": ("United States", "$", "US retailers such as IKEA US, Wayfair, Target, and West Elm"),
+    "EUR": ("Eurozone", "€", "European retailers such as IKEA, Maisons du Monde, and JYSK"),
+    "GBP": ("United Kingdom", "£", "UK retailers such as IKEA UK, John Lewis, Habitat, and Dunelm"),
+}
+
+
+def build_pricing_rules(currency: str = "USD", units: str = "imperial") -> str:
+    """Currency/unit grounding so price estimates match the user's profile settings."""
+    cur = (currency or "USD").upper()
+    market, symbol, retailers = CURRENCY_MARKETS.get(cur, (cur, cur, "typical local retailers"))
+    dim_unit = "centimetres (e.g. 200 x 90 x 75 cm)" if units == "metric" else "inches (e.g. 84 x 36 x 30 in)"
+    return (
+        "PRICING AND UNITS:\n"
+        f"- Every price_min and price_max is a plain number in {cur} ({symbol}), NOT US dollars unless the currency is USD. "
+        f"Do not convert from dollars by a fixed rate; estimate real retail prices in {market} from {retailers}.\n"
+        "- price_min is a good-value version of the item and price_max a mid-to-premium version; price_max must be greater than or equal to price_min.\n"
+        "- Price each item as one unit unless the item name says a set or pair (e.g. 'set of 4 dining chairs').\n"
+        f"- Write each item's `dimensions` in {dim_unit}. `estimated_dimensions` stays in feet.\n"
+        "- Base every item, colour, and observation on what you can actually see; if unsure, lower the item's confidence instead of guessing."
+    )
+
+def get_analysis_prompt(style_id: str, currency: str = "USD", units: str = "imperial", previous_items: list[str] | None = None) -> str:
+    pricing_rules = build_pricing_rules(currency, units)
+    cur = (currency or "USD").upper()
     if style_id == "__inspect_generated__" or (style_id and style_id.startswith("__inspect_generated__")):
-        return INSPECT_GENERATED_PROMPT_V1
+        hint = ""
+        if previous_items:
+            hint = f" (the original room contained: {', '.join(previous_items[:12])})"
+        return INSPECT_GENERATED_PROMPT_V1.format(currency=cur, previous_items_hint=hint, pricing_rules=pricing_rules)
 
     if style_id in ("auto", "personal", ""):
         style_hint = (
             "No specific style is forced. Assess the room's natural character and architecture, "
             "suggest clearing clutter/garbage, and recommend cohesive furniture, decor, and lighting upgrades that naturally fit the room."
         )
-        return ANALYSIS_PROMPT_V1.format(style_hint=style_hint)
+        return ANALYSIS_PROMPT_V1.format(style_hint=style_hint, currency=cur, pricing_rules=pricing_rules)
 
     style_info = STYLE_TEMPLATES.get(style_id)
     if style_info:
@@ -88,7 +120,7 @@ def get_analysis_prompt(style_id: str) -> str:
     else:
         style_hint = style_id
 
-    return ANALYSIS_PROMPT_V1.format(style_hint=style_hint)
+    return ANALYSIS_PROMPT_V1.format(style_hint=style_hint, currency=cur, pricing_rules=pricing_rules)
 
 import random
 from app.ai.prompts.style_hints import STYLE_VARIATION_POOLS

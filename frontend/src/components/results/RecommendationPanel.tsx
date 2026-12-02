@@ -5,10 +5,12 @@ import { Dialog } from '../primitives/Dialog';
 import { Ruler, Palette, TrendingUp, Grid3x3, CheckCircle2, Sparkles, AlertTriangle, Maximize2 } from 'lucide-react';
 import { toast } from '../../lib/toast';
 import { needsColorBorder } from '../../utils/colorHelpers';
+import { formatPriceRange } from '../../utils/formatters';
 
 
 interface FurnitureListProps {
   items: FurnitureItem[];
+  currency?: string;
 }
 
 const confidenceBadgeMap = {
@@ -17,7 +19,7 @@ const confidenceBadgeMap = {
   Low: 'warning'
 } as const;
 
-export function FurnitureList({ items }: FurnitureListProps) {
+export function FurnitureList({ items, currency }: FurnitureListProps) {
   if (!items.length) return null;
   return (
     <div className="rounded-xl border border-border bg-surface p-5 shadow-sm">
@@ -62,7 +64,7 @@ export function FurnitureList({ items }: FurnitureListProps) {
             <div className="flex-shrink-0 mt-0.5">
               {item.price_min != null && item.price_max != null && (item.price_min > 0 || item.price_max > 0) ? (
                 <Badge variant="outline" className="text-[10px] uppercase tracking-wider px-2 py-0.5">
-                  ${item.price_min}–${item.price_max}
+                  {formatPriceRange(item.price_min, item.price_max, currency)}
                 </Badge>
               ) : null}
             </div>
@@ -202,9 +204,10 @@ interface BudgetCardProps {
   };
   items: FurnitureItem[];
   fallbackEstimate?: string;
+  currency?: string;
 }
 
-export function BudgetCard({ summary, items, fallbackEstimate }: BudgetCardProps) {
+export function BudgetCard({ summary, items, fallbackEstimate, currency }: BudgetCardProps) {
   const [showDetails, setShowDetails] = useState(false);
 
   const requiredItems = items.filter(i => i.purchase_status === 'new_purchase');
@@ -273,15 +276,15 @@ export function BudgetCard({ summary, items, fallbackEstimate }: BudgetCardProps
         </h4>
       </div>
       <p className="text-2xl font-semibold tracking-tight text-accent-hover mb-2">
-        ${grandMin}–${grandMax}
+        {formatPriceRange(grandMin, grandMax, currency)}
       </p>
       
       <div className="flex gap-4 text-xs font-medium text-text-tertiary mb-3">
-        <span>Required: ${summary.required_purchase_total?.min ?? 0}–${summary.required_purchase_total?.max ?? 0}</span>
+        <span>Required: {formatPriceRange(summary.required_purchase_total?.min, summary.required_purchase_total?.max, currency)}</span>
         {(summary.optional_upgrade_total?.min > 0 || summary.optional_upgrade_total?.max > 0) && (
           <>
             <span>•</span>
-            <span>Optional: ${summary.optional_upgrade_total.min}–${summary.optional_upgrade_total.max}</span>
+            <span>Optional: {formatPriceRange(summary.optional_upgrade_total.min, summary.optional_upgrade_total.max, currency)}</span>
           </>
         )}
       </div>
@@ -318,6 +321,7 @@ export function BudgetCard({ summary, items, fallbackEstimate }: BudgetCardProps
             total={summary.required_purchase_total} 
             badgeType="info" 
             badgeLabel="New Purchase"
+            currency={currency}
           />
           <BudgetSection 
             title="Optional Upgrades" 
@@ -325,6 +329,7 @@ export function BudgetCard({ summary, items, fallbackEstimate }: BudgetCardProps
             total={summary.optional_upgrade_total} 
             badgeType="warning" 
             badgeLabel="Optional"
+            currency={currency}
           />
           <BudgetSection 
             title="Already Have" 
@@ -332,12 +337,13 @@ export function BudgetCard({ summary, items, fallbackEstimate }: BudgetCardProps
             total={{min: 0, max: 0}} 
             badgeType="success" 
             badgeLabel="Have it"
+            currency={currency}
           />
           
           <div className="pt-4 border-t border-border flex justify-between items-center mt-2 sticky bottom-0 bg-surface">
             <span className="font-semibold text-text-primary text-[15px]">Grand Total</span>
             {summary?.grand_total && (
-            <span className="text-xl font-bold tracking-tight text-accent-hover">${summary.grand_total.min ?? 0}–${summary.grand_total.max ?? 0}</span>
+            <span className="text-xl font-bold tracking-tight text-accent-hover">{formatPriceRange(summary.grand_total.min, summary.grand_total.max, currency)}</span>
           )}
           </div>
         </>
@@ -351,7 +357,7 @@ export function BudgetCard({ summary, items, fallbackEstimate }: BudgetCardProps
   );
 }
 
-function BudgetSection({ title, items, total, badgeType, badgeLabel }: any) {
+function BudgetSection({ title, items, total, badgeType, badgeLabel, currency }: any) {
   const [isOpen, setIsOpen] = useState(true);
 
   if (!items.length) return null;
@@ -364,7 +370,7 @@ function BudgetSection({ title, items, total, badgeType, badgeLabel }: any) {
       >
         <h4 className="text-[13px] font-semibold text-text-primary">{title}</h4>
         <div className="flex items-center gap-3">
-          {total?.max > 0 && <span className="text-sm font-medium text-text-secondary">${total?.min ?? 0}–${total?.max ?? 0}</span>}
+          {total?.max > 0 && <span className="text-sm font-medium text-text-secondary">{formatPriceRange(total?.min, total?.max, currency)}</span>}
           <div className={`text-text-tertiary transition-transform duration-200 ${isOpen ? '' : 'rotate-180'}`}>
             <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
@@ -388,7 +394,7 @@ function BudgetSection({ title, items, total, badgeType, badgeLabel }: any) {
               <div className="shrink-0 mt-0.5">
                 {item.price_min != null && item.price_max != null && (item.price_min > 0 || item.price_max > 0) ? (
                   <span className="text-[12px] font-medium text-text-primary whitespace-nowrap">
-                    ${item.price_min}–${item.price_max}
+                    {formatPriceRange(item.price_min, item.price_max, currency)}
                   </span>
                 ) : null}
               </div>
