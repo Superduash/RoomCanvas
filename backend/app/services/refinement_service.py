@@ -24,8 +24,6 @@ from app.utils.image_utils import resize_for_upload
 
 logger = logging.getLogger(__name__)
 
-_REMOVAL_KEYWORDS = ("remove", "delete", "clear out", "get rid of", "take out", "take away", "eliminate")
-
 
 class RefinementService:
     def __init__(self, repository: GenerationRepository):
@@ -140,19 +138,7 @@ class RefinementService:
                     except Exception:
                         opts = from_legacy_customization(customization, generation.style)
 
-                is_removal = bool(instruction and any(kw in instruction.lower() for kw in _REMOVAL_KEYWORDS))
-                budget_tier = getattr(customization, "budget_tier", None) if customization else None
-                from app.services.analysis_service import extract_existing_item_names
-                existing_items = extract_existing_item_names(parent.analysis_json)
-                built = build_refine_prompt(
-                    prov_name,
-                    instruction,
-                    opts=opts,
-                    is_removal=is_removal,
-                    budget_tier=budget_tier,
-                    existing_items=existing_items,
-                    refine_mode=getattr(opts, "refine_mode", None) if opts else None,
-                )
+                built = build_refine_prompt(prov_name, instruction, opts=opts)
                 generation.prompt_text = built.text
                 generation.prompt_version = built.version
                 generation.prompt_report_json = json.dumps({"applied": built.applied, "dropped": built.dropped, "words": built.words})

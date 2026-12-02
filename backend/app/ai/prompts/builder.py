@@ -77,13 +77,6 @@ def build_design_prompt(
     if opts.style_text and not opts.style_id:
         task_line = f'Edit this photo of a {room_type.replace("_", " ") if room_type else "room"} in a "{opts.style_text}" style.'
         applied.append(f"Style: {opts.style_text}")
-    elif eff_style_id in ("auto", "personal", ""):
-        task_line = (
-            f'Improve and refresh this photo of a {room_type.replace("_", " ") if room_type else "room"} '
-            "with a cohesive, natural interior design that suits the room's existing architecture and character. "
-            "Clear away any clutter or garbage, enhance the lighting, and elevate the space naturally."
-        )
-        applied.append("Style: Auto (fit existing room)")
     else:
         task_line = f'Edit this photo of a {room_type.replace("_", " ") if room_type else "room"} in a {style_name} style.'
         applied.append(f"Style: {style_name}")
@@ -97,10 +90,7 @@ def build_design_prompt(
         accent_clause = f"Blend subtle {acc_name} accents: {', '.join(acc_bits)}" + (f" with {acc_col}." if acc_col else ".")
         applied.append(f"Accent style: {acc_name}")
 
-    stays_line = (
-        "Keep the exact walls, ceiling, floor lines, windows, doors, camera angle, and natural light direction unchanged. "
-        "Never block windows or doorways with tall furniture or TVs."
-    )
+    stays_line = "Keep the exact walls, ceiling, floor lines, windows, doors, camera angle, and natural light direction unchanged."
 
     # 2. Change level + Keep / Remove
     change_line = CHANGE_LEVEL_TEXT.get(opts.change_level, CHANGE_LEVEL_TEXT["balanced"])
@@ -165,30 +155,14 @@ def build_design_prompt(
         "Do not change any other elements of the image."
     )
 
-    # Prefer planned items/palette from the room scan so image & Mapped Elements stay aligned
-    scan_items: list[str] = []
-    scan_palette: list[str] = []
-    if scan and isinstance(scan, dict):
-        for obj in scan.get("movable_objects") or []:
-            if isinstance(obj, dict) and obj.get("item"):
-                status = obj.get("purchase_status")
-                if status in ("new_purchase", "optional_upgrade", None):
-                    scan_items.append(str(obj["item"]).strip())
-        for sw in scan.get("color_palette") or []:
-            if isinstance(sw, dict) and sw.get("name"):
-                scan_palette.append(str(sw["name"]).strip())
-
-    effective_items = scan_items[:4] if scan_items else style_items
-    effective_palette = scan_palette[:3] if (scan_palette and not opts.colors) else style_palette
-
     # Build with progressive trimming to fit provider word budget
     def assemble(item_count: int, include_realism: bool, include_mood: bool) -> str:
-        chosen_items = effective_items[:item_count]
+        chosen_items = style_items[:item_count]
         style_parts = []
         if chosen_items:
-            style_parts.append(f"Include these design elements: {', '.join(chosen_items)}.")
-        if effective_palette and item_count >= 2:
-            style_parts.append(f"Palette: {', '.join(effective_palette[:3])}.")
+            style_parts.append(f"Key pieces: {', '.join(chosen_items)}.")
+        if style_palette and item_count >= 2:
+            style_parts.append(f"Palette: {', '.join(style_palette[:3])}.")
         if accent_clause:
             style_parts.append(accent_clause)
         style_block = " ".join(style_parts)
@@ -205,8 +179,8 @@ def build_design_prompt(
         ]
         return "\n".join(s for s in sections if s)
 
-    # Replicate Kontext starts at 3 items; Gemini allows up to 4
-    start_items = 3 if provider.lower() == "replicate" else 4
+    # Replicate Kontext starts compact; Gemini allows fuller detail
+    start_items = 2 if provider.lower() == "replicate" else 3
     candidates = [
         (start_items, True, True),
         (2, True, True),
@@ -236,92 +210,34 @@ def build_design_prompt(
     )
 
 
-_FULL_LAYOUT_KEYWORDS = (
-    "redesign", "rearrange", "new layout", "full makeover",
-    "completely change", "reorganize", "re-arrange", "overhaul",
-)
-
-
 def build_refine_prompt(
     provider: str,
     instruction: str | None,
     opts: DesignOptions | None = None,
     is_removal: bool = False,
-    budget_tier: str | None = None,
-    existing_items: list[str] | None = None,
-    refine_mode: str | None = None,
 ) -> BuiltPrompt:
-    clean_instr = sanitize_user_text(instruction)[:1200]
+    clean_instr = sanitize_user_text(instruction)[:300]
     applied: list[str] = []
     dropped: list[str] = []
-
-    eff_mode = refine_mode or (getattr(opts, "refine_mode", None) if opts else None)
-    is_full_layout = bool(
-        eff_mode == "redesign"
-        or (
-            eff_mode is None
-            and clean_instr
-            and any(kw in clean_instr.lower() for kw in _FULL_LAYOUT_KEYWORDS)
-        )
-    )
 
     if is_removal and clean_instr:
         body = (
             f'Edit this room photo: "{clean_instr}". '
-            "Remove every matching item completely (including smaller tabletop or corner ones if applicable) and naturally continue the floor, wall, and baseboard behind it. "
-            "Keep everything else in the room, including walls, windows, lighting, and other furniture, unchanged. "
-            "Do not add, remove, or restyle cushions, pillows, artwork, or other decor, and keep all lamps and ceiling lights at their exact current brightness and on/off state."
+            "Remove that item completely and naturally continue the floor, wall, and baseboard behind it. "
+            "Keep everything else in the room, including walls, windows, lighting, and other furniture, unchanged."
         )
         applied.append("Removal edit")
-    elif clean_instr and is_full_layout:
-        body = (
-            f'Edit this room photo: "{clean_instr}". '
-            "Preserve the room's walls, windows, doors, ceiling, and camera perspective, "
-            "while freely rearranging and updating furniture and decor as requested."
-        )
-        applied.append("Full layout edit")
-    elif clean_instr and eff_mode == "modify":
-        body = (
-            f'Edit this room photo: "{clean_instr}". '
-            "Modify ONLY the specified existing item(s). "
-            "Keep all other furniture, walls, windows, lighting direction, and camera angle unchanged. "
-            "Do not add, remove, or restyle unrelated cushions, pillows, or artwork, and keep untouched lamps and ceiling lights at their exact current brightness and on/off state."
-        )
-        applied.append("Modify existing edit")
     elif clean_instr:
         body = (
-            f'Edit this room photo: "{clean_instr}". '
-            "Only add or remove the exact items requested. "
-            "Keep all other existing furniture (including exact shape, size, position, and style—do not convert straight sofas into sectionals or alter tables), walls, windows, lighting direction, and camera angle unchanged. "
-            "Do not add, remove, or restyle unrelated cushions, pillows, or artwork, and keep untouched lamps and ceiling lights at their exact current brightness and on/off state."
+            f'Edit this room photo with one change: "{clean_instr}". '
+            "Keep all other furniture, walls, windows, lighting direction, and camera angle exactly as they are."
         )
         applied.append("Text edit")
     else:
         body = "Make a subtle clean refresh of textiles and decor while keeping all furniture and architecture unchanged."
 
-    if existing_items and not is_full_layout:
-        locked = [sanitize_user_text(x)[:60] for x in existing_items[:6] if sanitize_user_text(x)]
-        if locked:
-            body = (
-                f"{body}\nSTRICT PRESERVATION — keep these existing pieces unchanged in shape, size, position, and style "
-                f"unless explicitly targeted by the edit: {', '.join(locked)}."
-            )
-            applied.append("Existing furniture lock")
-
     if opts:
         extras = []
-        if opts.must_have:
-            extras.append(f"Must include: {', '.join(opts.must_have)}.")
-            applied.append(f"Must have: {', '.join(opts.must_have)}")
-        if opts.avoid:
-            extras.append(f"Avoid: {', '.join(opts.avoid)}.")
-            applied.append(f"Avoid: {', '.join(opts.avoid)}")
-        if opts.colors:
-            extras.append(f"Color preference: {', '.join(opts.colors)}.")
-            applied.append(f"Colors: {', '.join(opts.colors)}")
-        if budget_tier:
-            extras.append(f"Budget tier: {budget_tier}.")
-            applied.append(f"Budget: {budget_tier}")
         if opts.wall_color:
             extras.append(f'Paint the walls "{opts.wall_color}".')
             applied.append(f"Walls: {opts.wall_color}")
@@ -335,14 +251,8 @@ def build_refine_prompt(
             applied.append("Notes")
         if extras:
             body = f"{body}\n{' '.join(extras)}"
-    elif budget_tier:
-        body = f"{body}\nBudget tier: {budget_tier}."
-        applied.append(f"Budget: {budget_tier}")
 
-    if is_full_layout:
-        body += "\nLooks like a normal phone photo. Preserve room architecture, windows, and camera perspective."
-    else:
-        body += "\nLooks like a normal phone photo. Do not change any other elements of the image."
+    body += "\nLooks like a normal phone photo. Do not change any other elements of the image."
     return BuiltPrompt(
         text=body,
         applied=applied,
