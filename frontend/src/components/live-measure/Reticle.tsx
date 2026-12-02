@@ -9,6 +9,9 @@ interface ReticleProps {
   snapPoints?: THREE.Vector3[];
 }
 
+const TRACKABLE_TYPES: XRHitTestTrackableType[] = ['plane', 'point'];
+const MISS_GRACE_FRAMES = 18; // ~300ms at 60fps so brief 1-2 frame dropouts don't reset live measurement
+
 export function Reticle({ hitPositionRef, onSurfaceChange, snapPoints }: ReticleProps) {
   const reticleRef = useRef<THREE.Group>(null);
   const ringMatRef = useRef<THREE.MeshBasicMaterial>(null);
@@ -16,6 +19,7 @@ export function Reticle({ hitPositionRef, onSurfaceChange, snapPoints }: Reticle
   const foundRef = useRef(false);
   const hasInitializedPose = useRef(false);
   const isSnappedRef = useRef(false);
+  const missCountRef = useRef(0);
 
   // Pre-allocated math objects (zero GC per frame)
   const matrixHelper = useMemo(() => new THREE.Matrix4(), []);
@@ -26,15 +30,19 @@ export function Reticle({ hitPositionRef, onSurfaceChange, snapPoints }: Reticle
   useXRHitTest((results, getWorldMatrix) => {
     try {
       if (results.length > 0) {
-        getWorldMatrix(matrixHelper, results[0]);
+        const valid = getWorldMatrix(matrixHelper, results[0]);
+        if (valid === false) {
+          return;
+        }
+        missCountRef.current = 0;
         targetPos.setFromMatrixPosition(matrixHelper);
         targetQuat.setFromRotationMatrix(matrixHelper);
 
-        // Smart Magnetic Snapping (within 6cm of any existing point)
+        // Smart Magnetic Snapping (within 2.5cm of any existing point)
         let snapped = false;
         if (snapPoints && snapPoints.length > 0) {
           for (const pt of snapPoints) {
-            if (targetPos.distanceTo(pt) < 0.06) {
+            if (targetPos.distanceTo(pt) < 0.025) {
               targetPos.copy(pt);
               snapped = true;
               break;
@@ -54,19 +62,22 @@ export function Reticle({ hitPositionRef, onSurfaceChange, snapPoints }: Reticle
           onSurfaceChange(true);
         }
       } else {
-        hitPositionRef.current = null;
-        hasInitializedPose.current = false;
-        isSnappedRef.current = false;
-        if (foundRef.current) {
-          foundRef.current = false;
-          onSurfaceChange(false);
+        missCountRef.current += 1;
+        if (missCountRef.current >= MISS_GRACE_FRAMES) {
+          hitPositionRef.current = null;
+          hasInitializedPose.current = false;
+          isSnappedRef.current = false;
+          if (foundRef.current) {
+            foundRef.current = false;
+            onSurfaceChange(false);
+          }
         }
       }
     } catch (err) {
       console.warn('[Reticle] Hit test error:', err);
       // Don't throw, just skip this frame
     }
-  }, 'viewer');
+  }, 'viewer', TRACKABLE_TYPES);
 
   useFrame(() => {
     const group = reticleRef.current;
