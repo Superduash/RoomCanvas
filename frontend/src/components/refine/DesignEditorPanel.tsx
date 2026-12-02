@@ -25,11 +25,6 @@ const FURNITURE_OPTIONS = ["Sofa", "Bookshelf", "Dining table", "TV unit", "Plan
 const AVOID_OPTIONS = ["Dark colors", "Glass surfaces", "Open shelving"];
 const BUDGET_TIERS = ['Budget', 'Mid', 'Premium'] as const;
 const LIGHTING_PREFERENCES = ['Warm', 'Cool', 'Natural daylight'] as const;
-const REFINE_MODES = [
-  { id: 'add_remove', label: 'Add / Remove', desc: 'Only add or remove named items' },
-  { id: 'modify', label: 'Modify Item', desc: 'Change a specific existing piece' },
-  { id: 'redesign', label: 'Redesign Room', desc: 'Allow broader layout changes' },
-] as const;
 
 interface DesignEditorPanelProps {
   generationId: number;
@@ -59,7 +54,6 @@ export function DesignEditorPanel({ generationId, projectId, disabled, defaultDi
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [chipConfirm, setChipConfirm] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [refineMode, setRefineMode] = useState<'add_remove' | 'modify' | 'redesign'>('add_remove');
 
   const [mustHaveFurniture, setMustHaveFurniture] = useState<string[]>(initialOptions?.must_have_furniture ?? []);
   const [avoid, setAvoid] = useState<string[]>(initialOptions?.avoid ?? []);
@@ -109,7 +103,6 @@ export function DesignEditorPanel({ generationId, projectId, disabled, defaultDi
     if (styleOverride) opts.style_override = styleOverride;
     if (width && !isNaN(Number(width))) opts.room_width_ft = Number(width);
     if (length && !isNaN(Number(length))) opts.room_length_ft = Number(length);
-    if (isRefinement) opts.refine_mode = refineMode;
 
     const hasOptions = Object.keys(opts).length > 0;
     const hasInstruction = refinementDraft.trim().length > 0;
@@ -171,37 +164,6 @@ export function DesignEditorPanel({ generationId, projectId, disabled, defaultDi
       </div>
 
       <div className="space-y-3">
-        {isRefinement && (
-          <div className="space-y-1.5">
-            <span className="text-[11px] font-medium uppercase tracking-wider text-text-tertiary">Edit Mode</span>
-            <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Refinement mode">
-              {REFINE_MODES.map((m) => {
-                const active = refineMode === m.id;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    disabled={isDisabled}
-                    onClick={() => setRefineMode(m.id)}
-                    title={m.desc}
-                    className={cn(
-                      'rounded-lg border px-2 py-1.5 text-left transition-all duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40',
-                      active
-                        ? 'border-accent bg-accent-subtle text-accent'
-                        : 'border-border bg-surface-alt text-text-secondary hover:border-border-hover hover:text-text-primary'
-                    )}
-                  >
-                    <div className="text-xs font-medium leading-tight">{m.label}</div>
-                    <div className="text-[10px] opacity-75 leading-tight mt-0.5 line-clamp-1">{m.desc}</div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
         <div className="space-y-1">
           <Textarea
             id="refinement-instruction"

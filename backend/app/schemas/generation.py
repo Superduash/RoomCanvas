@@ -114,8 +114,6 @@ class AnalyzeResponse(BaseModel):
     style_explanation: str
     redesign_prompt: str
 
-from typing import Literal
-
 class CustomizationOptions(BaseModel):
     must_have_furniture: list[str] = []
     color_preference: str | None = None
@@ -125,7 +123,6 @@ class CustomizationOptions(BaseModel):
     room_length_ft: float | None = None
     avoid: list[str] = []
     style_override: str | None = None
-    refine_mode: Literal["add_remove", "modify", "redesign"] | None = None
 
 class GenerateRequest(BaseModel):
     analysis_id: int

@@ -165,7 +165,6 @@ export interface CustomizationOptions {
   room_length_ft?: number;
   avoid?: string[];
   style_override?: string;
-  refine_mode?: 'add_remove' | 'modify' | 'redesign';
 }
 
 export interface AppConfig {

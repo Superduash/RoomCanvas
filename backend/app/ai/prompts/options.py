@@ -107,7 +107,6 @@ class DesignOptions(BaseModel):
     notes: str | None = Field(None, max_length=300)
     currency: str | None = None
     inspiration_image_id: int | None = None
-    refine_mode: Literal["add_remove", "modify", "redesign"] | None = None
 
     def validate_and_clean(self) -> "DesignOptions":
         cleaned = self.model_copy()
@@ -195,6 +194,5 @@ def from_legacy_customization(customization, style_id: str | None = None) -> Des
         lighting=lighting,  # type: ignore[arg-type]
         room_width_ft=width,
         room_length_ft=length,
-        refine_mode=getattr(customization, "refine_mode", None),
     )
     return opts.validate_and_clean()
