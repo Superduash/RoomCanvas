@@ -654,7 +654,9 @@ export function ResultsPage() {
                 disabled={!isCompleted && !isPersonal}
                 defaultDimensions={analysisData?.estimated_dimensions}
                 initialOptions={lastCustomizationMap[project.id]}
-                isRefinement={isRefinement && !isPersonal}
+                // Edit the design currently shown (incl. the first generated design) instead of
+                // re-diffusing from the original photo; only generate when no design exists yet.
+                isRefinement={isCompleted && !!variation}
               />
             </Suspense>
           </div>

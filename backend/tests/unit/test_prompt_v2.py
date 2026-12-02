@@ -91,3 +91,20 @@ def test_error_mapper_codes():
     assert map_provider_error(Exception("401 API key not valid"), "gemini", "gemini-3.1-flash-lite", "text").code == "KEY_INVALID"
     assert map_provider_error(Exception("402 Insufficient credit"), "replicate", "flux", "image").code == "NO_CREDIT"
     assert map_provider_error(Exception("404 model not found"), "gemini", "bad-model", "image").code == "MODEL_UNAVAILABLE"
+
+
+def test_cloudflare_prompt_furnishes_full_room():
+    scan = {"room_type": "Living Room", "space_occupancy": "mostly_empty",
+            "movable_objects": [{"item": "Woven pouf", "purchase_status": "new_purchase"}]}
+    opts = DesignOptions(style_id="scandinavian", must_have=["Reading lamp"], avoid=["Velvet"]).validate_and_clean()
+    built = build_design_prompt("cloudflare", opts, "scandinavian", scan=scan)
+    lower = built.text.lower()
+    assert built.words <= 260 and len(built.text) <= 1900
+    for item in ("sofa", "coffee table", "rug", "curtains", "wall art", "plants", "woven pouf", "reading lamp", "velvet"):
+        assert item in lower, item
+    assert "do not change any other elements" not in lower
+
+    # auto style must not produce "auto style" and still lists a full room
+    auto = build_design_prompt("cloudflare", DesignOptions().validate_and_clean(), "auto", scan={"room_type": "Master Bedroom"})
+    assert "auto" not in auto.text.lower()
+    assert "a bed with a headboard" in auto.text and "nightstands" in auto.text

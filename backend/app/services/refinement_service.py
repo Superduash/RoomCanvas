@@ -122,7 +122,8 @@ class RefinementService:
                 if parent.selected_variation_id:
                     base_variation = next((v for v in parent_variations if v.id == parent.selected_variation_id), None)
                 else:
-                    base_variation = max(parent_variations, key=lambda v: v.id) if parent_variations else None
+                    # Match the image the UI shows (variations[0]) so the edit applies to the visible design
+                    base_variation = min(parent_variations, key=lambda v: v.id) if parent_variations else None
                 if not base_variation:
                     raise InferenceServiceError(f"Parent generation id={parent.id} has no completed variations to refine", 500)
                 parent_image_path = base_variation.image_path
